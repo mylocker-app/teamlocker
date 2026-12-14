@@ -80,6 +80,13 @@ textarea{min-height:80px;resize:vertical}
 .dot{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;line-height:18px;text-align:center;padding:0 5px;margin-left:4px;font-weight:900}
 .toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--lime);color:var(--on);font-weight:700;padding:11px 18px;border-radius:12px;font-size:14px;z-index:20;max-width:90%;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .center{text-align:center}
+#app{position:relative}
+.inst{position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px;z-index:7;border:0;border-radius:999px;background:var(--lime);color:var(--on);font-weight:900;font-size:13px;padding:9px 15px;cursor:pointer;font-family:inherit}
+.ov{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
+.ov .sh{background:var(--card);width:100%;max-width:600px;border-radius:22px 22px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom))}
+.steps{margin:0;padding-left:22px;line-height:1.7}
+.steps li{margin:6px 0;color:var(--ink)}
+.steps b{color:var(--lime)}
 .hero{padding:56px 24px 16px;text-align:center}
 .hero img{width:96px;height:110px}
 .hero h1{margin:18px 0 2px;font-size:30px;font-weight:900}

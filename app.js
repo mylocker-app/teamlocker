@@ -137,7 +137,7 @@ async function loadTeam() {
 
 // ---------- 로그인 ----------
 function viewLogin() {
-  $app().innerHTML = `
+  $app().innerHTML = `${instBtn()}
   <div class="hero"><img src="/logo.svg" alt=""><h1>매치라커</h1><div class="en">MATCH LOCKER</div>
   <p>우리 팀 경기 영상을 한곳에.<br>보고, 돌아보고, 함께 성장해요.</p></div>
   <div class="wrap">
@@ -151,7 +151,7 @@ ACT.kakao = async () => { await q(sb.auth.signInWithOAuth({ provider: 'kakao', o
 ACT.kidStart = async (el) => { el.disabled = true; try { await q(sb.auth.signInAnonymously()); location.reload(); } catch { el.disabled = false; } };
 const isAnon = () => !!(S.user && S.user.is_anonymous);
 function viewKidCode() {
-  $app().innerHTML = `<div class="hero" style="padding-top:40px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">아이 폰 연결</h1>
+  $app().innerHTML = `${instBtn()}<div class="hero" style="padding-top:40px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">아이 폰 연결</h1>
   <p>보호자 화면 [팀 → 우리 아이]에서<br>받은 숫자 6자리를 넣어 주세요.</p></div>
   <div class="wrap"><div class="card">
     <input type="text" id="kcode" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center;font-size:30px;letter-spacing:10px">
@@ -192,7 +192,7 @@ function startCards() {
 }
 function viewStart(extra) {
   const c = S.creq;
-  $app().innerHTML = `
+  $app().innerHTML = `${instBtn()}
   <div class="hero" style="padding-top:36px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">반가워요!</h1>
   <p>코치님께 초대 코드를 받았다면 가입하고,<br>지도자라면 새 팀 만들기를 신청해 주세요.</p></div>
   <div class="wrap">
@@ -571,6 +571,42 @@ navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const inKakao = () => /KAKAOTALK/i.test(navigator.userAgent);
+
+// ---------- 홈 화면에 앱 설치 ----------
+let BIP = null; // 안드로이드 Chrome이 주는 설치 창
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); BIP = e; });
+window.addEventListener('appinstalled', () => { BIP = null; document.querySelectorAll('.inst').forEach(b => b.remove()); toast('홈 화면에 매치라커를 추가했어요'); });
+const instBtn = () => isStandalone() ? '' : `<button class="inst" data-act="install">앱 설치</button>`;
+ACT.install = async () => {
+  if (BIP && !inKakao()) {
+    const e = BIP; BIP = null;
+    try { await e.prompt(); const r = await e.userChoice; if (r && r.outcome === 'accepted') return; } catch (_) {}
+    return;
+  }
+  installGuide();
+};
+function installGuide() {
+  let title, steps;
+  if (inKakao()) {
+    title = '카카오톡 안에서는 설치할 수 없어요';
+    steps = ['오른쪽 위(또는 아래) <b>⋮</b> 메뉴를 눌러 주세요', '<b>다른 브라우저로 열기</b>를 눌러 주세요', (isIOS() ? 'Safari' : 'Chrome') + '에서 열리면 오른쪽 위 <b>[앱 설치]</b>를 다시 눌러 주세요'];
+  } else if (isIOS()) {
+    title = '아이폰 홈 화면에 추가하기';
+    steps = ['Safari 아래쪽 <b>공유 버튼(□↑)</b>을 눌러 주세요', '아래로 내려서 <b>홈 화면에 추가</b>를 눌러 주세요', '오른쪽 위 <b>추가</b>를 누르면 홈 화면에 매치라커 아이콘이 생겨요'];
+  } else if (/Android/i.test(navigator.userAgent)) {
+    title = '안드로이드 홈 화면에 추가하기';
+    steps = ['Chrome 오른쪽 위 <b>⋮</b> 메뉴를 눌러 주세요', '<b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 눌러 주세요', '<b>설치</b>(또는 추가)를 누르면 홈 화면에 매치라커 아이콘이 생겨요'];
+  } else {
+    title = '컴퓨터에서 설치하기';
+    steps = ['Chrome 주소창 오른쪽의 <b>설치 아이콘</b>을 눌러 주세요', '휴대폰에서는 이 주소를 열고 <b>[앱 설치]</b>를 누르면 돼요'];
+  }
+  const ov = document.createElement('div');
+  ov.className = 'ov';
+  ov.innerHTML = `<div class="sh"><h3 style="margin:0 0 14px;font-size:18px;font-weight:900">${title}</h3><ol class="steps">${steps.map(x => `<li>${x}</li>`).join('')}</ol><p class="muted" style="font-size:13px;margin:12px 0 0">설치하면 앱처럼 바로 열리고, 새 영상·공지 알림도 받을 수 있어요.</p><button class="btn" data-act="instClose">확인</button></div>`;
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+}
+ACT.instClose = () => document.querySelectorAll('.ov').forEach(o => o.remove());
 function pushSupport() {
   if (inKakao()) return 'kakao';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return isIOS() && !isStandalone() ? 'ios-install' : 'no';
