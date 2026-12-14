@@ -359,22 +359,45 @@ function viewPlatform() {
       <button class="btn ghost" data-act="goPlatform">새로고침</button></div>
     ${done.length ? `<div class="card"><h3>처리한 신청</h3><div class="list">${done.map(card).join('')}</div></div>` : ''}
     <div class="card"><h3>전체 팀 <span class="muted" style="font-weight:400">${teams.length}</span></h3>
-      <p class="muted" style="margin:0 0 6px;font-size:13px">팀을 누르면 그 팀의 영상과 코멘트를 볼 수 있어요 (보기만 가능)</p>
+      <p class="muted" style="margin:0 0 6px;font-size:13px">팀을 누르면 그 팀의 영상·코멘트·선수 일지를 볼 수 있어요 (보기만 가능)</p>
       <div class="list">${teams.map(t => `<div class="it" data-act="pfTeam" data-id="${t.id}" style="cursor:pointer">${teamImg(t, 36)}<div style="flex:1;min-width:0"><b>${esc(t.name)}</b><div class="muted">인원 ${t.members} · 영상 ${t.matches} · ${fmtDT(t.created_at)}</div></div><span class="muted">›</span></div>`).join('') || '<p class="muted" style="margin:0">아직 팀이 없어요.</p>'}</div></div>
   </div>`;
 }
 // 운영자: 다른 팀 영상·코멘트 보기 (보기 전용)
 ACT.pfTeam = async (el) => {
   const t = S.pf.teams.find(x => x.id === el.dataset.id); if (!t) return;
-  const matches = await q(sb.from('matches').select('*').eq('team_id', t.id).order('day', { ascending: false }).order('created_at', { ascending: false }));
-  S.pfv = { t, matches, mid: null, comments: [], div: 'all' }; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
+  const [matches, members] = await Promise.all([q(sb.from('matches').select('*').eq('team_id', t.id).order('day', { ascending: false }).order('created_at', { ascending: false })),
+    q(sb.from('members').select('id,name,number,role,division,status').eq('team_id', t.id))]);
+  S.pfv = { t, matches, members, mid: null, jid: null, comments: [], journals: [], div: 'all' }; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
 };
 function viewPfTeam() {
   const { t, matches, mid, div } = S.pfv;
   const ro = '<span class="tag" style="margin-left:6px">보기 전용</span>';
+  const pname = id => { const p = (S.pfv.members || []).find(x => x.id === id); return p ? (p.number != null ? p.number + '번 ' : '') + p.name : '선수'; };
+  const cmt = c => `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="pfSeek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
+          <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`;
+  if (mid && S.pfv.jid) {
+    const j = S.pfv.journals.find(x => x.id === S.pfv.jid) || {}; const b = j.body || {};
+    const m = matches.find(x => x.id === mid) || {};
+    const jc = S.pfv.comments.filter(c => c.journal_id === j.id);
+    $app().innerHTML = `<div class="wrap" style="padding-top:20px">
+      <button class="back" data-act="pfJrBack">← 영상으로</button>
+      <div class="muted">${m.day ? fmtDay(m.day) : ''} · ${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련')}</div>
+      <h2 style="margin:2px 0 12px">${esc(pname(j.player_id))} 일지${ro}</h2>
+      <div class="card">
+        ${JQ.map(([k, n]) => `<div class="k" ${k === 'good' ? 'style="margin-top:0"' : ''}>${n}</div><div style="white-space:pre-wrap;line-height:1.6">${esc(b[k] || '—')}</div>`).join('')}
+        ${b.rate ? `<div class="k">스스로 준 점수</div><div class="score" style="font-size:18px">${'★'.repeat(b.rate)}${'☆'.repeat(5 - b.rate)}</div>` : ''}
+        <p class="muted" style="margin:12px 0 0;font-size:12px">작성 ${fmtDT(j.updated_at || j.created_at)} · ${j.coach_ok ? '<span style="color:var(--lime)">코치 확인 ✓</span>' : '코치 확인 전'}</p>
+      </div>
+      <div class="card"><h3>일지 코멘트 <span class="muted" style="font-weight:400">${jc.length}</span></h3>
+        ${jc.map(cmt).join('') || '<p class="muted" style="margin:0">아직 코멘트가 없어요.</p>'}</div>
+    </div>`;
+    return;
+  }
   if (mid) {
     const m = matches.find(x => x.id === mid);
     const vc = S.pfv.comments.filter(c => !c.journal_id);
+    const js = S.pfv.journals.filter(x => x.match_id === mid);
     const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<span class="score" style="font-size:28px">${m.our_score} : ${m.their_score}</span>` : '';
     $app().innerHTML = `<div class="wrap" style="padding-top:20px">
       <button class="back" data-act="pfBack">← ${esc(t.name)} 영상 목록</button>
@@ -383,8 +406,10 @@ function viewPfTeam() {
         <h2 style="margin:2px 0 0">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</h2></div>${sc}</div>
       ${m.memo ? `<div class="card" style="white-space:pre-wrap;line-height:1.6">${esc(m.memo)}</div>` : ''}
       <div class="card"><h3>영상 코멘트 <span class="muted" style="font-weight:400">${vc.length}</span>${ro}</h3>
-        ${vc.map(c => `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="pfSeek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
-          <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`).join('') || '<p class="muted" style="margin:0">아직 코멘트가 없어요.</p>'}</div>
+        ${vc.map(cmt).join('') || '<p class="muted" style="margin:0">아직 코멘트가 없어요.</p>'}</div>
+      <div class="card"><h3>선수 일지 <span class="muted" style="font-weight:400">${js.length}</span>${ro}</h3>
+        <div class="list">${js.map(j => { const n = S.pfv.comments.filter(c => c.journal_id === j.id).length;
+          return `<div class="it" data-act="pfJr" data-id="${j.id}" style="cursor:pointer"><div style="flex:1;min-width:0">${esc(pname(j.player_id))}${n ? ` <span class="muted" style="font-size:12px">코멘트 ${n}</span>` : ''}</div>${j.coach_ok ? '<span class="tag ok">확인 ✓</span>' : '<span class="tag">확인 전</span>'}<span class="muted">›</span></div>`; }).join('') || '<p class="muted" style="margin:0">이 영상에 쓴 일지가 없어요.</p>'}</div></div>
     </div>`;
     return;
   }
@@ -405,23 +430,25 @@ function viewPfTeam() {
   $app().innerHTML = `<div class="wrap" style="padding-top:20px">
     <button class="back" data-act="goPlatform">← 운영자 메뉴</button>
     <div class="row" style="margin-bottom:6px;justify-content:flex-start;gap:10px">${teamImg(t, 40)}<h2 style="margin:0;flex:1">${esc(t.name)}</h2></div>
-    <p class="muted" style="margin:0 0 12px">운영자 보기 전용 · 영상 ${matches.length}개 · 선수 일지는 보이지 않아요</p>
+    <p class="muted" style="margin:0 0 12px">운영자 보기 전용 · 영상 ${matches.length}개 · 영상을 누르면 코멘트·선수 일지도 보여요</p>
     ${divs.length ? `<div class="chips" style="margin-bottom:10px">${[['all', '모든 반']].concat(divs.map(d => [d, d])).map(([k, nm]) => `<button class="chip ${div === k ? 'on' : ''}" data-act="pfDiv" data-v="${esc(k)}">${esc(nm)}</button>`).join('')}</div>` : ''}
     ${rows || '<div class="card center" style="padding:30px 16px"><div style="font-size:36px">🎬</div><p class="muted">아직 올린 영상이 없어요</p></div>'}
   </div>`;
 }
 ACT.pfDiv = (el) => { S.pfv.div = el.dataset.v; viewPfTeam(); };
 ACT.pfOpen = async (el) => {
-  S.pfv.mid = el.dataset.id; S.pfv.comments = []; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
-  const c = await q(sb.from('comments').select('*').eq('match_id', el.dataset.id).is('journal_id', null).order('created_at'));
-  if (S.pfv.mid === el.dataset.id) { S.pfv.comments = c; viewPfTeam(); }
+  S.pfv.mid = el.dataset.id; S.pfv.jid = null; S.pfv.comments = []; S.pfv.journals = []; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
+  const [c, js] = await Promise.all([q(sb.from('comments').select('*').eq('match_id', el.dataset.id).order('created_at')), q(sb.from('journals').select('*').eq('match_id', el.dataset.id))]);
+  if (S.pfv.mid === el.dataset.id) { S.pfv.comments = c; S.pfv.journals = js; viewPfTeam(); }
 };
+ACT.pfJr = (el) => { S.pfv.jid = el.dataset.id; viewPfTeam(); window.scrollTo(0, 0); };
+ACT.pfJrBack = () => { S.pfv.jid = null; viewPfTeam(); window.scrollTo(0, 0); };
 ACT.pfBack = () => { S.pfv.mid = null; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0); };
 ACT.pfVtab = (el) => { S.vi = +el.dataset.v; S.seek = 0; viewPfTeam(); };
 ACT.pfSeek = (el) => {
   const m = S.pfv.matches.find(x => x.id === S.pfv.mid) || {}; const vs = m.videos || [];
   if (vs.length && !ytId((vs[S.vi] || {}).url)) { const i = vs.findIndex(v => ytId(v.url)); if (i >= 0) S.vi = i; }
-  S.seek = +el.dataset.t; viewPfTeam(); window.scrollTo(0, 0);
+  S.seek = +el.dataset.t; S.pfv.jid = null; viewPfTeam(); window.scrollTo(0, 0);
 };
 ACT.pfOk = async (el) => { await q(sb.rpc('decide_coach', { p_id: el.dataset.id, p_ok: true })); toast('승인했어요. 이제 그 지도자가 팀을 만들 수 있어요'); ACT.goPlatform(); };
 ACT.pfNo = async (el) => {
