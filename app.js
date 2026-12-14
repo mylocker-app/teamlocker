@@ -49,7 +49,7 @@ function ytId(u) {
   } catch { return null; }
 }
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:'; } catch { return false; } };
-const siteName = u => { try { const h = new URL(u).hostname.replace(/^www\./, ''); return /youtu/.test(h) ? '유튜브' : /veo\.co/.test(h) ? 'Veo' : /naver/.test(h) ? '네이버' : /drive\.google/.test(h) ? '구글 드라이브' : /kakao/.test(h) ? '카카오' : h; } catch { return '링크'; } };
+const siteName = u => { try { const h = new URL(u).hostname.replace(/^www\./, ''); return /youtu/.test(h) ? '유튜브' : /veo\.co/.test(h) ? 'Veo' : /naver/.test(h) ? '네이버' : /drive\.google/.test(h) ? '구글 드라이브' : /kakao/.test(h) ? '카카오' : /dreamcam|drcam/.test(h) ? '드림캠' : /vimeo/.test(h) ? 'Vimeo' : h; } catch { return '링크'; } };
 const thumbOf = m => { const v = (m.videos || []).map(x => ytId(x.url)).find(Boolean); return v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''; };
 const PLAY = `<svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 L14 8 L4 14 Z" fill="#0B1220"/></svg>`;
 
@@ -396,29 +396,64 @@ function jrState(matchId) {
   if (!j) return `<span class="tag warn">일지 쓰기</span>`;
   return j.coach_ok ? `<span class="tag ok">코치 확인 ✓</span>` : `<span class="tag">일지 작성함</span>`;
 }
+function matchCard(m) {
+  const th = thumbOf(m);
+  const n = (m.videos || []).length;
+  const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<div class="score">${m.our_score}:${m.their_score}</div>` : '';
+  return `<button class="mcard" data-act="openMatch" data-id="${m.id}">
+    <div class="thumb" style="${th ? `background-image:url('${th}')` : 'background:linear-gradient(135deg,#18233D,#0B1220)'}">
+      <span class="play">${PLAY}</span>${n ? `<span class="cnt">영상 ${n}개</span>` : '<span class="cnt">영상 없음</span>'}
+      <span class="kind"><span class="tag ${m.kind === 'match' ? 'lime' : ''}">${m.kind === 'match' ? '경기' : '훈련'}</span> ${divTag(m.division)}</span></div>
+    <div class="minfo"><div style="flex:1;min-width:0"><div class="d">${fmtDay(m.day)}</div>
+      <div class="o">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</div></div>
+      ${sc}${F('journal') ? jrState(m.id) : ''}</div></button>`;
+}
+// 달력
+const ym = d => d.slice(0, 7);
+const ymShift = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; while (mo > 12) { mo -= 12; y++; } while (mo < 1) { mo += 12; y--; } return `${y}-${String(mo).padStart(2, '0')}`; };
+function calendar(list) {
+  const mon = S.calMonth || (S.calMonth = ym(list[0] ? list[0].day : today()));
+  const [y, mo] = mon.split('-').map(Number);
+  const first = new Date(y, mo - 1, 1).getDay(), days = new Date(y, mo, 0).getDate();
+  const cnt = {}; list.forEach(m => { if (ym(m.day) === mon) cnt[m.day] = (cnt[m.day] || 0) + 1; });
+  const sel = S.calDay && ym(S.calDay) === mon ? S.calDay : null;
+  let cells = '';
+  for (let i = 0; i < first; i++) cells += '<div></div>';
+  for (let d = 1; d <= days; d++) {
+    const key = `${mon}-${String(d).padStart(2, '0')}`, n = cnt[key] || 0, wd = (first + d - 1) % 7;
+    const isT = key === today(), isS = key === sel;
+    cells += `<button data-act="calDay" data-v="${key}" style="aspect-ratio:1;border-radius:12px;border:${isS ? '2px solid var(--lime)' : isT ? '1.5px solid var(--mute)' : '1px solid transparent'};background:${n ? 'var(--card2)' : 'transparent'};color:${wd === 0 ? '#FF8A8A' : wd === 6 ? '#8AB4FF' : 'var(--ink)'};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;padding:0">
+      <span style="font-size:14px;font-weight:${n ? 900 : 400}">${d}</span>${n ? `<span style="min-width:18px;height:18px;border-radius:9px;background:var(--lime);color:var(--on);font-size:11px;font-weight:900;line-height:18px;padding:0 4px">${n}</span>` : '<span style="height:18px"></span>'}</button>`;
+  }
+  const monTotal = Object.values(cnt).reduce((a, b) => a + b, 0);
+  const dayList = sel ? list.filter(m => m.day === sel) : list.filter(m => ym(m.day) === mon);
+  return `<div class="card" style="padding:14px 10px">
+      <div class="row" style="margin:0 4px 10px"><button class="sm" style="flex:0 0 auto" data-act="calMove" data-v="-1" aria-label="지난달">◀</button>
+        <b style="text-align:center;font-size:18px">${y === new Date().getFullYear() ? '' : y + '년 '}${mo}월 <span class="muted" style="font-size:13px;font-weight:400">영상 ${monTotal}</span></b>
+        <button class="sm" style="flex:0 0 auto" data-act="calMove" data-v="1" aria-label="다음달">▶</button></div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:12px;color:var(--mute);margin-bottom:4px">${WD.map(w => `<div>${w}</div>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>
+    <div class="row" style="margin:4px 0 10px"><b>${sel ? fmtDay(sel) : `${mo}월 전체`}</b>${sel ? `<button class="sm" style="flex:0 0 auto" data-act="calDay" data-v="">${mo}월 전체 보기</button>` : ''}</div>
+    ${dayList.map(matchCard).join('') || `<p class="muted center" style="margin:20px 0">${sel ? '이 날은 영상이 없어요' : '이 달은 영상이 없어요'}</p>`}`;
+}
 function viewMatches() {
   const dv = S.divFilter || 'all';
   const list = S.matches.filter(m => (S.filter === 'all' || m.kind === S.filter) && seeMatch(m) && (dv === 'all' || !m.division || m.division === dv));
-  const cards = list.map(m => {
-    const th = thumbOf(m);
-    const n = (m.videos || []).length;
-    const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<div class="score">${m.our_score}:${m.their_score}</div>` : '';
-    return `<button class="mcard" data-act="openMatch" data-id="${m.id}">
-      <div class="thumb" style="${th ? `background-image:url('${th}')` : 'background:linear-gradient(135deg,#18233D,#0B1220)'}">
-        <span class="play">${PLAY}</span>${n ? `<span class="cnt">영상 ${n}개</span>` : '<span class="cnt">영상 없음</span>'}
-        <span class="kind"><span class="tag ${m.kind === 'match' ? 'lime' : ''}">${m.kind === 'match' ? '경기' : '훈련'}</span> ${divTag(m.division)}</span></div>
-      <div class="minfo"><div style="flex:1;min-width:0"><div class="d">${fmtDay(m.day)}</div>
-        <div class="o">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</div></div>
-        ${sc}${F('journal') ? jrState(m.id) : ''}</div></button>`;
-  }).join('');
+  const mode = S.mView || ls.get('tl_mview', 'cal');
+  const body = !S.matches.length ? `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">🎬</div><h3 style="margin-top:8px">아직 올린 영상이 없어요</h3>
+      <p class="muted">${isStaff() ? '[＋ 영상 올리기]로 유튜브·Veo 등 영상 주소를 붙여 넣으면 돼요.' : '코치님이 영상을 올리면 여기에 보여요.'}</p></div>`
+    : mode === 'cal' ? calendar(list) : (list.map(matchCard).join('') || '<p class="muted center" style="margin:20px 0">조건에 맞는 영상이 없어요</p>');
   return `<div class="row" style="margin-bottom:12px"><h2 style="margin:0">경기 영상</h2>
       ${isStaff() ? `<button class="sm lime" style="flex:0 0 auto" data-act="newMatch">＋ 영상 올리기</button>` : ''}</div>
+    <div class="chips" style="margin-bottom:10px">${[['cal', '📅 달력'], ['list', '☰ 목록']].map(([k, n]) => `<button class="chip ${mode === k ? 'on' : ''}" data-act="mView" data-v="${k}">${n}</button>`).join('')}</div>
     ${isStaff() && DIVS().length ? `<div class="chips" style="margin-bottom:8px">${[['all', '모든 반']].concat(DIVS().map(d => [d, d])).map(([k, n]) => `<button class="chip ${dv === k ? 'on' : ''}" data-act="divFilter" data-v="${esc(k)}">${esc(n)}</button>`).join('')}</div>` : ''}
-    ${!isStaff() && myDiv() ? `<p class="muted" style="margin:-6px 0 10px">${esc(myDiv())} 영상만 보여요</p>` : ''}
+    ${!isStaff() && myDiv() ? `<p class="muted" style="margin:-4px 0 10px">${esc(myDiv())} 영상만 보여요</p>` : ''}
     <div class="chips" style="margin-bottom:14px">${[['all', '전체'], ['match', '경기'], ['train', '훈련']].map(([k, n]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-act="filter" data-v="${k}">${n}</button>`).join('')}</div>
-    ${cards || `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">🎬</div><h3 style="margin-top:8px">아직 올린 영상이 없어요</h3>
-      <p class="muted">${isStaff() ? '[＋ 영상 올리기]로 유튜브·Veo 등 영상 주소를 붙여 넣으면 돼요.' : '코치님이 영상을 올리면 여기에 보여요.'}</p></div>`}`;
+    ${body}`;
 }
+ACT.mView = (el) => { S.mView = el.dataset.v; ls.set('tl_mview', S.mView); render(); };
+ACT.calMove = (el) => { S.calMonth = ymShift(S.calMonth || ym(today()), +el.dataset.v); S.calDay = null; render(); };
+ACT.calDay = (el) => { S.calDay = el.dataset.v === S.calDay ? null : (el.dataset.v || null); render(); };
 ACT.filter = (el) => { S.filter = el.dataset.v; render(); };
 ACT.divFilter = (el) => { S.divFilter = el.dataset.v; render(); };
 ACT.openMatch = (el) => { S.view = { type: 'match', id: el.dataset.id }; S.vi = 0; S.seek = 0; render(); window.scrollTo(0, 0); loadComments(el.dataset.id); };
@@ -438,8 +473,8 @@ function playerBox(m) {
   const tabs = vs.length > 1 ? `<div class="vtabs">${vs.map((x, i) => `<button class="chip ${i === S.vi ? 'on' : ''}" data-act="vtab" data-v="${i}">${esc(x.label || '영상 ' + (i + 1))}</button>`).join('')}</div>` : '';
   const box = id
     ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1${S.seek ? `&start=${S.seek}&autoplay=1` : ''}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="경기 영상"></iframe></div>`
-    : `<div class="player"><div class="ext"><div style="font-size:34px">▶</div><div>${esc(siteName(v.url))} 영상은 새 창에서 열려요</div>
-        <a class="sm lime" style="text-decoration:none" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">영상 열기</a></div></div>`;
+    : `<div class="player"><div class="ext"><div style="font-size:34px">▶</div><div style="font-weight:700">${esc(siteName(v.url))} 영상</div><div class="muted" style="font-size:13px">버튼을 누르면 ${esc(siteName(v.url))} 화면에서 바로 재생돼요</div>
+        <a class="sm lime" style="text-decoration:none" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">▶ 영상 보기</a></div></div>`;
   return tabs + box;
 }
 ACT.vtab = (el) => { S.vi = +el.dataset.v; S.seek = 0; render(); };
@@ -689,7 +724,7 @@ ACT.saveMatch = async (el) => {
     if (id) await q(sb.from('matches').update(row).eq('id', id));
     else id = (await q(sb.from('matches').insert(Object.assign(row, { created_by: S.user.id })).select('id')))[0].id;
     S.matches = await q(sb.from('matches').select('*').eq('team_id', S.team).order('day', { ascending: false }).order('created_at', { ascending: false }));
-    S.view = { type: 'match', id }; S.vi = 0; S.seek = 0;
+    S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; S.calMonth = ym(day); S.calDay = day;
     render(); window.scrollTo(0, 0); loadComments(id); toast('저장했어요');
   } catch { el.disabled = false; }
 };
