@@ -1,0 +1,13 @@
+{
+  "name": "팀라커 TEAM LOCKER",
+  "short_name": "팀라커",
+  "description": "우리 팀 경기 영상과 일지를 한곳에",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1220",
+  "theme_color": "#0B1220",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

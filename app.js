@@ -1,0 +1,624 @@
+// 팀라커 TEAM LOCKER — 경기 영상 · 일지 · 코멘트
+'use strict';
+const sb = window.supabase.createClient(TL_CONFIG.url, TL_CONFIG.key, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+});
+const S = { user: null, mems: [], teams: {}, team: null, me: null, tab: 'match', view: null,
+  matches: [], members: [], journals: [], filter: 'all', vi: 0, form: null };
+const $app = () => document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const fmtDay = d => { const x = new Date(d + 'T00:00:00'); return `${x.getFullYear() === new Date().getFullYear() ? '' : x.getFullYear() + '. '}${x.getMonth() + 1}월 ${x.getDate()}일 (${WD[x.getDay()]})`; };
+const fmtDT = iso => { const x = new Date(iso); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const val = id => (document.getElementById(id)?.value || '').trim();
+function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+async function q(p) {
+  const { data, error } = await p;
+  if (error) { console.error(error); toast(/[가-힣]/.test(error.message || '') ? error.message : '처리하지 못했어요. 다시 해 주세요.'); throw error; }
+  return data;
+}
+const ROLE = { admin: '관리자', coach: '코치', player: '선수', parent: '보호자' };
+const isStaff = () => S.me && S.me.status === 'approved' && (S.me.role === 'admin' || S.me.role === 'coach');
+const isAdmin = () => S.me && S.me.status === 'approved' && S.me.role === 'admin';
+const F = k => ((S.teams[S.team] || {}).features || {})[k] !== false;
+// 내가 일지를 쓰는 선수(선수 본인 또는 보호자의 자녀)
+const myPlayerId = () => !S.me ? null : S.me.role === 'player' ? S.me.id : S.me.role === 'parent' ? S.me.player_id : null;
+const memberById = id => S.members.find(m => m.id === id);
+
+// ---------- 영상 주소 ----------
+function ytId(u) {
+  try {
+    const x = new URL(u);
+    const h = x.hostname.replace(/^www\.|^m\./, '');
+    let id = null;
+    if (h === 'youtu.be') id = x.pathname.slice(1).split('/')[0];
+    else if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+      if (x.pathname === '/watch') id = x.searchParams.get('v');
+      else { const m = x.pathname.match(/^\/(shorts|live|embed)\/([^/?]+)/); if (m) id = m[2]; }
+    }
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  } catch { return null; }
+}
+const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:'; } catch { return false; } };
+const siteName = u => { try { const h = new URL(u).hostname.replace(/^www\./, ''); return /youtu/.test(h) ? '유튜브' : /veo\.co/.test(h) ? 'Veo' : /naver/.test(h) ? '네이버' : /drive\.google/.test(h) ? '구글 드라이브' : /kakao/.test(h) ? '카카오' : h; } catch { return '링크'; } };
+const thumbOf = m => { const v = (m.videos || []).map(x => ytId(x.url)).find(Boolean); return v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''; };
+const PLAY = `<svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 L14 8 L4 14 Z" fill="#0B1220"/></svg>`;
+
+// ---------- 시작 ----------
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return viewLogin();
+  S.user = session.user;
+  await loadMine();
+  route();
+}
+sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.replace('/'); });
+
+async function loadMine() {
+  S.mems = await q(sb.from('members').select('*').eq('user_id', S.user.id).order('created_at'));
+  const ids = S.mems.map(m => m.team_id);
+  S.teams = {};
+  if (ids.length) (await q(sb.from('teams').select('*').in('id', ids))).forEach(t => S.teams[t.id] = t);
+}
+
+function route() {
+  const ok = S.mems.filter(m => m.status === 'approved' && S.teams[m.team_id]);
+  if (!ok.length) return S.mems.length ? viewWaiting() : viewStart();
+  const saved = ls.get('tl_team', null);
+  S.me = ok.find(m => m.team_id === saved) || ok[0];
+  S.team = S.me.team_id;
+  return loadTeam();
+}
+
+async function loadTeam() {
+  const t = S.team;
+  const [ms, mem, jr] = await Promise.all([
+    q(sb.from('matches').select('*').eq('team_id', t).order('day', { ascending: false }).order('created_at', { ascending: false })),
+    q(sb.from('members').select('*').eq('team_id', t).order('created_at')),
+    q(sb.from('journals').select('*').eq('team_id', t))]);
+  S.matches = ms; S.members = mem; S.journals = jr;
+  S.me = mem.find(m => m.user_id === S.user.id) || S.me;
+  render();
+}
+
+// ---------- 로그인 ----------
+function viewLogin() {
+  $app().innerHTML = `
+  <div class="hero"><img src="/logo.svg" alt=""><h1>팀라커</h1><div class="en">TEAM LOCKER</div>
+  <p>우리 팀 경기 영상을 한곳에.<br>보고, 돌아보고, 함께 성장해요.</p></div>
+  <div class="wrap">
+    <button class="btn kakao" data-act="kakao">카카오로 시작하기</button>
+    <p class="muted center" style="margin-top:18px">감독·코치·선수·보호자 모두 같은 앱을 씁니다.<br>카카오 닉네임 외에 다른 정보는 받지 않아요.</p>
+  </div>`;
+}
+const ACT = {};
+ACT.kakao = async () => { await q(sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: location.origin, scopes: 'profile_nickname' } })); };
+ACT.logout = async () => { if (confirm('로그아웃할까요?')) await sb.auth.signOut(); };
+const nick = () => (S.user?.user_metadata?.name || S.user?.user_metadata?.full_name || S.user?.user_metadata?.nickname || '').slice(0, 20);
+
+// ---------- 팀 만들기 / 가입 ----------
+function viewStart(extra) {
+  $app().innerHTML = `
+  <div class="hero" style="padding-top:36px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">반가워요!</h1>
+  <p>처음이면 팀을 만들고,<br>코치님께 초대 코드를 받았다면 가입해 주세요.</p></div>
+  <div class="wrap">
+    ${extra || ''}
+    <button class="btn" data-act="goJoin">초대 코드로 가입하기</button>
+    <button class="btn ghost" data-act="goCreate">새 팀 만들기 (감독·코치·총무)</button>
+    <button class="btn ghost" style="margin-top:28px;border:0;color:var(--mute)" data-act="logout">로그아웃</button>
+  </div>`;
+}
+ACT.goCreate = () => {
+  $app().innerHTML = `<div class="wrap" style="padding-top:24px">
+    <button class="back" data-act="home">← 뒤로</button>
+    <h2>새 팀 만들기</h2>
+    <div class="card">
+      <div class="k" style="margin-top:0">팀 이름</div><input type="text" id="tname" maxlength="40" placeholder="예) 웰니스 FC U12">
+      <div class="k">내 이름 (팀원에게 보이는 이름)</div><input type="text" id="myname" maxlength="30" value="${esc(nick())}" placeholder="예) 김민수">
+      <p class="muted" style="margin:12px 0 0">팀을 만들면 관리자가 되고, 팀원에게 보낼 초대 코드 6자리가 생겨요.</p>
+      <button class="btn" data-act="createTeam">팀 만들기</button>
+    </div></div>`;
+};
+ACT.createTeam = async (el) => {
+  const n = val('tname'), my = val('myname');
+  if (!n || !my) return toast('팀 이름과 내 이름을 넣어 주세요');
+  el.disabled = true;
+  try {
+    const id = await q(sb.rpc('create_team', { p_name: n, p_my_name: my }));
+    ls.set('tl_team', id); S.tab = 'team';
+    await loadMine(); route(); toast('팀을 만들었어요! 초대 코드를 팀원에게 보내 주세요');
+  } catch { el.disabled = false; }
+};
+ACT.goJoin = () => { S.form = { role: 'player' }; viewJoin(); };
+function viewJoin() {
+  const r = S.form.role;
+  $app().innerHTML = `<div class="wrap" style="padding-top:24px">
+    <button class="back" data-act="home">← 뒤로</button>
+    <h2>초대 코드로 가입</h2>
+    <div class="card">
+      <div class="k" style="margin-top:0">초대 코드 6자리</div>
+      <input type="text" id="jcode" inputmode="numeric" maxlength="6" placeholder="000000" value="${esc(S.form.code || '')}" style="text-align:center;font-size:26px;letter-spacing:8px">
+      <div class="k">나는</div>
+      <div class="chips">${['player', 'parent', 'coach'].map(x => `<button class="chip ${r === x ? 'on' : ''}" data-act="jRole" data-v="${x}">${ROLE[x]}</button>`).join('')}</div>
+      <div class="k">${r === 'parent' ? '보호자 이름 (예: 김민준 엄마)' : '이름'}</div>
+      <input type="text" id="jname" maxlength="30" value="${esc(S.form.name ?? (r === 'parent' ? '' : nick()))}">
+      ${r === 'player' ? `<div class="k">등번호 (없으면 비워 두세요)</div><input type="number" id="jnum" min="0" max="999" inputmode="numeric">` : ''}
+      ${r === 'parent' ? `<div class="k">자녀 이름 (팀에 가입된 이름과 똑같이)</div><input type="text" id="jchild" maxlength="30" placeholder="예) 김민준">
+        <p class="muted" style="margin:8px 0 0">자녀가 먼저 선수로 가입되어 있으면 자동으로 연결돼요. 안 되면 코치님이 연결해 드려요.</p>` : ''}
+      <button class="btn" data-act="joinTeam">가입 요청하기</button>
+    </div></div>`;
+}
+ACT.jRole = (el) => { S.form.code = val('jcode'); S.form.role = el.dataset.v; S.form.name = undefined; viewJoin(); };
+ACT.joinTeam = async (el) => {
+  const code = val('jcode'), name = val('jname'), r = S.form.role;
+  if (!/^\d{6}$/.test(code)) return toast('초대 코드 6자리를 넣어 주세요');
+  if (!name) return toast('이름을 넣어 주세요');
+  const num = r === 'player' && val('jnum') !== '' ? parseInt(val('jnum'), 10) : null;
+  const child = r === 'parent' ? val('jchild') : null;
+  if (r === 'parent' && !child) return toast('자녀 이름을 넣어 주세요');
+  el.disabled = true;
+  try {
+    const id = await q(sb.rpc('join_team', { p_code: code, p_role: r, p_name: name, p_number: num, p_child: child }));
+    ls.set('tl_team', id);
+    await loadMine(); route();
+  } catch { el.disabled = false; }
+};
+ACT.home = () => route();
+
+function viewWaiting() {
+  const list = S.mems.map(m => `<div class="it"><div style="flex:1"><b>${esc(S.teams[m.team_id]?.name || '팀')}</b><div class="muted">${ROLE[m.role]} · ${esc(m.name)}</div></div><span class="tag warn">승인 대기</span></div>`).join('');
+  viewStart(`<div class="card"><h3>가입 요청을 보냈어요 ⏳</h3><p class="muted" style="margin-top:0">코치님이 승인하면 바로 쓸 수 있어요. 승인 후 아래 [새로고침]을 눌러 주세요.</p>
+    <div class="list">${list}</div><button class="btn" data-act="reload">새로고침</button>
+    <button class="btn red" data-act="cancelJoin">가입 요청 취소</button></div><p class="muted center">다른 팀에 가입하거나 팀을 만들 수도 있어요</p>`);
+}
+ACT.reload = () => location.reload();
+ACT.cancelJoin = async () => {
+  if (!confirm('가입 요청을 취소할까요?')) return;
+  for (const m of S.mems.filter(x => x.status === 'pending')) await q(sb.from('members').delete().eq('id', m.id));
+  await loadMine(); route();
+};
+
+// ---------- 공통 화면 틀 ----------
+function render() {
+  const t = S.teams[S.team];
+  const tabs = [['match', '▶', '경기 영상']];
+  if (F('journal')) tabs.push(['jr', '✎', '일지']);
+  tabs.push(['team', '☰', '팀']);
+  if (!tabs.some(x => x[0] === S.tab)) S.tab = 'match';
+  const pend = isStaff() ? S.members.filter(m => m.status === 'pending').length : 0;
+  const jrWait = isStaff() ? S.journals.filter(j => !j.coach_ok).length : 0;
+  let body = '';
+  if (S.view && S.view.type === 'match') body = viewMatch();
+  else if (S.view && S.view.type === 'mform') body = viewMatchForm();
+  else if (S.view && S.view.type === 'journal') body = viewJournalStaff();
+  else body = S.tab === 'match' ? viewMatches() : S.tab === 'jr' ? viewJournals() : viewTeam();
+  $app().innerHTML = `
+  <div class="top"><img src="/logo.svg" alt=""><div><div class="t1">${esc(t?.name || '')}</div><div class="t2">팀라커 · ${ROLE[S.me.role]} ${esc(S.me.name)}</div></div><div class="sp"></div>
+    ${S.mems.filter(m => m.status === 'approved').length > 1 ? `<button class="sm" data-act="switchTeam">팀 바꾸기</button>` : ''}</div>
+  <div class="wrap">${body}</div>
+  <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}</button>`).join('')}</div></nav>`;
+}
+ACT.tab = (el) => { S.tab = el.dataset.v; S.view = null; render(); window.scrollTo(0, 0); };
+ACT.switchTeam = () => {
+  const ok = S.mems.filter(m => m.status === 'approved');
+  const i = ok.findIndex(m => m.team_id === S.team);
+  const nx = ok[(i + 1) % ok.length];
+  ls.set('tl_team', nx.team_id); S.me = nx; S.team = nx.team_id; S.view = null; S.tab = 'match';
+  loadTeam();
+};
+
+// ---------- 경기 영상 목록 ----------
+function jrState(matchId) {
+  const pid = myPlayerId();
+  if (!pid) return '';
+  const j = S.journals.find(x => x.match_id === matchId && x.player_id === pid);
+  if (!j) return `<span class="tag warn">일지 쓰기</span>`;
+  return j.coach_ok ? `<span class="tag ok">코치 확인 ✓</span>` : `<span class="tag">일지 작성함</span>`;
+}
+function viewMatches() {
+  const list = S.matches.filter(m => S.filter === 'all' || m.kind === S.filter);
+  const cards = list.map(m => {
+    const th = thumbOf(m);
+    const n = (m.videos || []).length;
+    const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<div class="score">${m.our_score}:${m.their_score}</div>` : '';
+    return `<button class="mcard" data-act="openMatch" data-id="${m.id}">
+      <div class="thumb" style="${th ? `background-image:url('${th}')` : 'background:linear-gradient(135deg,#18233D,#0B1220)'}">
+        <span class="play">${PLAY}</span>${n ? `<span class="cnt">영상 ${n}개</span>` : '<span class="cnt">영상 없음</span>'}
+        <span class="kind tag ${m.kind === 'match' ? 'lime' : ''}">${m.kind === 'match' ? '경기' : '훈련'}</span></div>
+      <div class="minfo"><div style="flex:1;min-width:0"><div class="d">${fmtDay(m.day)}</div>
+        <div class="o">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</div></div>
+        ${sc}${F('journal') ? jrState(m.id) : ''}</div></button>`;
+  }).join('');
+  return `<div class="row" style="margin-bottom:12px"><h2 style="margin:0">경기 영상</h2>
+      ${isStaff() ? `<button class="sm lime" style="flex:0 0 auto" data-act="newMatch">＋ 영상 올리기</button>` : ''}</div>
+    <div class="chips" style="margin-bottom:14px">${[['all', '전체'], ['match', '경기'], ['train', '훈련']].map(([k, n]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-act="filter" data-v="${k}">${n}</button>`).join('')}</div>
+    ${cards || `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">🎬</div><h3 style="margin-top:8px">아직 올린 영상이 없어요</h3>
+      <p class="muted">${isStaff() ? '[＋ 영상 올리기]로 유튜브·Veo 등 영상 주소를 붙여 넣으면 돼요.' : '코치님이 영상을 올리면 여기에 보여요.'}</p></div>`}`;
+}
+ACT.filter = (el) => { S.filter = el.dataset.v; render(); };
+ACT.openMatch = (el) => { S.view = { type: 'match', id: el.dataset.id }; S.vi = 0; S.seek = 0; render(); window.scrollTo(0, 0); loadComments(el.dataset.id); };
+ACT.back = () => { const v = S.view; S.view = v && v.from ? v.from : null; render(); window.scrollTo(0, 0); };
+
+// ---------- 경기 상세 ----------
+async function loadComments(mid) {
+  const c = await q(sb.from('comments').select('*').eq('match_id', mid).order('created_at'));
+  if (!S.view || S.view.id !== mid && S.view.mid !== mid) return;
+  S.comments = c; S.cmid = mid; render();
+}
+function playerBox(m) {
+  const vs = m.videos || [];
+  if (!vs.length) return `<div class="player"><div class="ext"><div style="font-size:34px">🎬</div><div class="muted">아직 영상 주소가 없어요</div></div></div>`;
+  const v = vs[Math.min(S.vi, vs.length - 1)];
+  const id = ytId(v.url);
+  const tabs = vs.length > 1 ? `<div class="vtabs">${vs.map((x, i) => `<button class="chip ${i === S.vi ? 'on' : ''}" data-act="vtab" data-v="${i}">${esc(x.label || '영상 ' + (i + 1))}</button>`).join('')}</div>` : '';
+  const box = id
+    ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1${S.seek ? `&start=${S.seek}&autoplay=1` : ''}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="경기 영상"></iframe></div>`
+    : `<div class="player"><div class="ext"><div style="font-size:34px">▶</div><div>${esc(siteName(v.url))} 영상은 새 창에서 열려요</div>
+        <a class="sm lime" style="text-decoration:none" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">영상 열기</a></div></div>`;
+  return tabs + box;
+}
+ACT.vtab = (el) => { S.vi = +el.dataset.v; S.seek = 0; render(); };
+ACT.seek = (el) => {
+  S.seek = +el.dataset.t;
+  const m = S.matches.find(x => x.id === (S.view && (S.view.mid || S.view.id))) || {};
+  const vs = m.videos || [];
+  if (vs.length && !ytId((vs[S.vi] || {}).url)) { const i = vs.findIndex(v => ytId(v.url)); if (i >= 0) S.vi = i; }
+  if (S.view && S.view.type === 'journal') S.view = { type: 'match', id: m.id };
+  render(); window.scrollTo(0, 0);
+};
+function viewMatch() {
+  const m = S.matches.find(x => x.id === S.view.id);
+  if (!m) { S.view = null; return viewMatches(); }
+  const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<span class="score" style="font-size:28px">${m.our_score} : ${m.their_score}</span>` : '';
+  const cm = S.cmid === m.id ? (S.comments || []) : [];
+  const vc = cm.filter(c => !c.journal_id);
+  const vComments = F('comments') ? `<div class="card"><h3>영상 코멘트 <span class="muted" style="font-weight:400">${vc.length}</span></h3>
+      ${vc.map(c => cmtHtml(c)).join('') || '<p class="muted" style="margin:0">장면에 대한 의견을 남겨 보세요. 시간(분:초)을 적으면 누르면 그 장면으로 가요.</p>'}
+      <div class="row" style="margin-top:12px"><input type="text" id="ctime" placeholder="분:초" maxlength="6" style="flex:0 0 84px;text-align:center"><input type="text" id="cbody" maxlength="1000" placeholder="코멘트 남기기"></div>
+      <button class="btn" data-act="addCmt" data-m="${m.id}">남기기</button></div>` : '';
+  return `<button class="back" data-act="back">← 목록</button>
+    ${playerBox(m)}
+    <div class="row" style="margin:14px 0 6px;align-items:flex-start"><div style="flex:1"><div class="muted">${fmtDay(m.day)} · ${m.kind === 'match' ? '경기' : '훈련'}</div>
+      <h2 style="margin:2px 0 0">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</h2></div>${sc}</div>
+    ${m.memo ? `<div class="card" style="white-space:pre-wrap;line-height:1.6">${esc(m.memo)}</div>` : ''}
+    ${isStaff() ? `<div class="row" style="margin-bottom:12px"><button class="sm" data-act="editMatch" data-id="${m.id}">✎ 수정</button><button class="sm red" data-act="delMatch" data-id="${m.id}">삭제</button></div>` : ''}
+    ${F('journal') ? journalBlock(m, cm) : ''}
+    ${vComments}`;
+}
+function cmtHtml(c) {
+  const mine = c.author === S.user.id;
+  return `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="seek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
+    ${mine || isStaff() ? `<button class="sm" style="float:right;padding:2px 8px;font-size:12px;border:0;color:var(--mute)" data-act="delCmt" data-id="${c.id}">지우기</button>` : ''}
+    <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`;
+}
+const parseTime = s => { if (!s) return null; const m = s.match(/^(\d{1,3})(?::(\d{1,2}))?$/); if (!m) return undefined; const sec = m[2] != null ? (+m[1]) * 60 + (+m[2]) : (+m[1]) * 60; return sec <= 36000 ? sec : undefined; };
+ACT.addCmt = async (el) => {
+  const body = val('cbody'); const t = parseTime(val('ctime'));
+  if (!body) return toast('코멘트를 적어 주세요');
+  if (t === undefined) return toast('시간은 12:30 처럼 분:초로 적어 주세요');
+  el.disabled = true;
+  try {
+    await q(sb.from('comments').insert({ team_id: S.team, match_id: el.dataset.m, author: S.user.id, author_name: S.me.name, body, t_sec: t }));
+    await loadComments(el.dataset.m);
+  } finally { el.disabled = false; }
+};
+ACT.delCmt = async (el) => {
+  if (!confirm('코멘트를 지울까요?')) return;
+  await q(sb.from('comments').delete().eq('id', el.dataset.id));
+  await loadComments(S.cmid);
+};
+
+// ---------- 일지 ----------
+const JQ = [['good', '오늘 잘한 점', '예) 첫 터치를 앞으로 가져갔다'], ['bad', '아쉬운 점', '예) 수비 전환이 늦었다'], ['next', '다음 목표', '예) 고개 들고 주변 보기']];
+function journalBlock(m, cm) {
+  if (isStaff()) {
+    const players = S.members.filter(x => x.role === 'player' && x.status === 'approved');
+    const rows = players.map(p => {
+      const j = S.journals.find(x => x.match_id === m.id && x.player_id === p.id);
+      return `<div class="it" ${j ? `data-act="openJr" data-id="${j.id}" style="cursor:pointer"` : ''}><span class="no">${p.number ?? ''}</span><div style="flex:1">${esc(p.name)}</div>
+        ${!j ? '<span class="tag">미작성</span>' : j.coach_ok ? '<span class="tag ok">확인 ✓</span>' : '<span class="tag warn">확인하기 ›</span>'}</div>`;
+    }).join('');
+    const done = S.journals.filter(x => x.match_id === m.id).length;
+    return `<div class="card"><h3>선수 일지 <span class="muted" style="font-weight:400">${done}/${players.length} 작성</span></h3>
+      <div class="list">${rows || '<p class="muted" style="margin:0">아직 선수가 없어요. [팀] 탭에서 초대 코드를 보내 주세요.</p>'}</div></div>`;
+  }
+  const pid = myPlayerId();
+  if (!pid) return S.me.role === 'parent' ? `<div class="card"><h3>자녀 일지</h3><p class="muted" style="margin:0">아직 자녀가 연결되지 않았어요. 코치님께 연결을 부탁해 주세요.</p></div>` : '';
+  const j = S.journals.find(x => x.match_id === m.id && x.player_id === pid);
+  const b = (j && j.body) || {};
+  const editing = !j || S.jEdit === m.id;
+  const who = S.me.role === 'parent' ? `${esc(memberById(pid)?.name || '자녀')} 일지` : '나의 일지';
+  const jc = j ? cm.filter(c => c.journal_id === j.id) : [];
+  if (editing) {
+    const rate = S.jRate ?? b.rate ?? 0;
+    return `<div class="card"><h3>${who} ✎</h3>
+      ${JQ.map(([k, n, ph]) => `<div class="k">${n}</div><textarea id="j_${k}" maxlength="500" placeholder="${ph}">${esc(b[k] || '')}</textarea>`).join('')}
+      <div class="k">오늘 나의 점수</div><div class="stars">${[1, 2, 3, 4, 5].map(i => `<button class="${rate === i ? 'on' : ''}" data-act="jRate" data-v="${i}">${i}</button>`).join('')}</div>
+      <button class="btn" data-act="saveJr" data-m="${m.id}">${j ? '고친 내용 저장' : '일지 저장'}</button>
+      ${j ? `<button class="btn ghost" data-act="cancelJr">취소</button>` : ''}
+      ${j && j.coach_ok ? '<p class="muted center" style="margin:10px 0 0">고쳐서 저장하면 코치님이 다시 확인해요.</p>' : ''}</div>`;
+  }
+  return `<div class="card"><div class="row"><h3 style="margin:0">${who}</h3>${j.coach_ok ? '<span class="tag ok" style="flex:0 0 auto">코치 확인 ✓</span>' : '<span class="tag warn" style="flex:0 0 auto">확인 기다리는 중</span>'}</div>
+    ${JQ.map(([k, n]) => b[k] ? `<div class="k">${n}</div><div style="white-space:pre-wrap;line-height:1.6">${esc(b[k])}</div>` : '').join('')}
+    ${b.rate ? `<div class="k">오늘 나의 점수</div><div class="score" style="font-size:18px">${'★'.repeat(b.rate)}${'☆'.repeat(5 - b.rate)}</div>` : ''}
+    ${jc.map(c => cmtHtml(c)).join('')}
+    <div class="row" style="margin-top:12px"><input type="text" id="jcbody" maxlength="1000" placeholder="코치님께 답글"><button class="sm lime" style="flex:0 0 auto" data-act="addJrCmt" data-j="${j.id}" data-m="${m.id}">보내기</button></div>
+    <button class="btn ghost" data-act="editJr" data-m="${m.id}">일지 고치기</button></div>`;
+}
+ACT.jRate = (el) => {
+  const keep = {}; JQ.forEach(([k]) => keep[k] = val('j_' + k));
+  S.jRate = +el.dataset.v; render();
+  JQ.forEach(([k]) => { const t = document.getElementById('j_' + k); if (t) t.value = keep[k]; });
+};
+ACT.editJr = (el) => { S.jEdit = el.dataset.m; S.jRate = undefined; render(); };
+ACT.cancelJr = () => { S.jEdit = null; S.jRate = undefined; render(); };
+ACT.saveJr = async (el) => {
+  const pid = myPlayerId(); const mid = el.dataset.m;
+  const old = S.journals.find(x => x.match_id === mid && x.player_id === pid);
+  const body = {}; JQ.forEach(([k]) => body[k] = val('j_' + k));
+  body.rate = S.jRate ?? (old && old.body && old.body.rate) ?? null;
+  if (!body.good && !body.bad && !body.next) return toast('한 칸 이상 적어 주세요');
+  el.disabled = true;
+  try {
+    if (old) await q(sb.from('journals').update({ body }).eq('id', old.id));
+    else await q(sb.from('journals').insert({ team_id: S.team, match_id: mid, player_id: pid, author: S.user.id, body }));
+    S.jEdit = null; S.jRate = undefined;
+    S.journals = await q(sb.from('journals').select('*').eq('team_id', S.team));
+    render(); toast('일지를 저장했어요');
+  } catch { el.disabled = false; }
+};
+ACT.addJrCmt = async (el) => {
+  const id = el.dataset.j === 'staff' ? null : el.dataset.j;
+  const body = val('jcbody'); if (!body) return toast('내용을 적어 주세요');
+  el.disabled = true;
+  try {
+    await q(sb.from('comments').insert({ team_id: S.team, match_id: el.dataset.m, journal_id: id, author: S.user.id, author_name: S.me.name, body }));
+    await loadComments(el.dataset.m);
+  } finally { el.disabled = false; }
+};
+// 코치: 일지 하나 보기
+ACT.openJr = (el) => {
+  const j = S.journals.find(x => x.id === el.dataset.id); if (!j) return;
+  S.view = { type: 'journal', id: j.id, mid: j.match_id, from: S.view && S.view.type === 'match' ? S.view : null };
+  render(); window.scrollTo(0, 0); loadComments(j.match_id);
+};
+function viewJournalStaff() {
+  const j = S.journals.find(x => x.id === S.view.id);
+  if (!j) { S.view = null; return viewMatches(); }
+  const m = S.matches.find(x => x.id === j.match_id) || {};
+  const p = memberById(j.player_id) || {};
+  const b = j.body || {};
+  const jc = (S.cmid === j.match_id ? S.comments || [] : []).filter(c => c.journal_id === j.id);
+  return `<button class="back" data-act="back">← 뒤로</button>
+    <div class="muted">${m.day ? fmtDay(m.day) : ''} · ${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련')}</div>
+    <h2 style="margin:2px 0 12px">${p.number != null ? `<span class="no" style="display:inline-block">${p.number}</span> ` : ''}${esc(p.name || '선수')} 일지</h2>
+    <div class="card">
+      ${JQ.map(([k, n]) => `<div class="k" ${k === 'good' ? 'style="margin-top:0"' : ''}>${n}</div><div style="white-space:pre-wrap;line-height:1.6">${esc(b[k] || '—')}</div>`).join('')}
+      ${b.rate ? `<div class="k">스스로 준 점수</div><div class="score" style="font-size:18px">${'★'.repeat(b.rate)}${'☆'.repeat(5 - b.rate)}</div>` : ''}
+      <p class="muted" style="margin:12px 0 0;font-size:12px">작성 ${fmtDT(j.updated_at || j.created_at)}</p>
+    </div>
+    <div class="card"><h3>코멘트</h3>
+      ${jc.map(c => cmtHtml(c)).join('') || '<p class="muted" style="margin:0">칭찬이나 조언을 남겨 주세요. 선수와 보호자에게 보여요.</p>'}
+      <textarea id="jcbody" maxlength="1000" placeholder="예) 첫 터치 좋았어! 다음엔 고개 들고 패스해 보자" style="margin-top:10px"></textarea>
+      <button class="btn ghost" data-act="addJrCmt" data-j="${j.id}" data-m="${j.match_id}">코멘트 남기기</button>
+      ${j.coach_ok ? `<button class="btn ghost" data-act="jrOk" data-v="0" data-id="${j.id}">확인 취소</button>` : `<button class="btn" data-act="jrOk" data-v="1" data-id="${j.id}">✓ 확인 완료</button>`}
+    </div>`;
+}
+ACT.jrOk = async (el) => {
+  const ok = el.dataset.v === '1';
+  const body = document.getElementById('jcbody') ? val('jcbody') : '';
+  el.disabled = true;
+  try {
+    const j = S.journals.find(x => x.id === el.dataset.id);
+    if (ok && body) await q(sb.from('comments').insert({ team_id: S.team, match_id: j.match_id, journal_id: j.id, author: S.user.id, author_name: S.me.name, body }));
+    await q(sb.rpc('set_journal_ok', { p_journal: el.dataset.id, p_ok: ok }));
+    S.journals = await q(sb.from('journals').select('*').eq('team_id', S.team));
+    toast(ok ? '확인했어요' : '확인을 취소했어요');
+    if (ok) {
+      // 다음 확인할 일지로
+      const nx = S.journals.find(x => !x.coach_ok && x.match_id === j.match_id) || S.journals.find(x => !x.coach_ok);
+      if (nx) { S.view = Object.assign({}, S.view, { id: nx.id, mid: nx.match_id }); await loadComments(nx.match_id); return; }
+      S.view = S.view.from || null;
+    }
+    await loadComments(j.match_id); render();
+  } catch { el.disabled = false; }
+};
+
+// 일지 탭
+function viewJournals() {
+  if (isStaff()) {
+    const wait = S.journals.filter(j => !j.coach_ok).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    const done = S.journals.filter(j => j.coach_ok).sort((a, b) => (b.coach_ok_at || '').localeCompare(a.coach_ok_at || '')).slice(0, 30);
+    const row = j => { const m = S.matches.find(x => x.id === j.match_id) || {}; const p = memberById(j.player_id) || {};
+      return `<div class="it" data-act="openJr" data-id="${j.id}" style="cursor:pointer"><span class="no">${p.number ?? ''}</span><div style="flex:1;min-width:0"><b>${esc(p.name || '선수')}</b>
+        <div class="muted">${m.day ? fmtDay(m.day) : ''} · ${m.kind === 'match' ? 'vs ' + esc(m.opponent || '') : esc(m.opponent || '훈련')}</div></div>${j.coach_ok ? '<span class="tag ok">✓</span>' : '<span class="tag warn">확인 ›</span>'}</div>`; };
+    return `<h2>일지 확인</h2>
+      <div class="card"><h3>확인 기다리는 일지 <span class="muted" style="font-weight:400">${wait.length}</span></h3><div class="list">${wait.map(row).join('') || '<p class="muted" style="margin:0">모두 확인했어요 👍</p>'}</div></div>
+      ${done.length ? `<div class="card"><h3>최근 확인한 일지</h3><div class="list">${done.map(row).join('')}</div></div>` : ''}`;
+  }
+  const pid = myPlayerId();
+  if (!pid) return `<h2>일지</h2><div class="card"><p class="muted" style="margin:0">${S.me.role === 'parent' ? '아직 자녀가 연결되지 않았어요. 코치님께 연결을 부탁해 주세요.' : '일지는 선수와 보호자가 써요.'}</p></div>`;
+  const rows = S.matches.map(m => {
+    const j = S.journals.find(x => x.match_id === m.id && x.player_id === pid);
+    return `<div class="it" data-act="openMatch" data-id="${m.id}" style="cursor:pointer"><div style="flex:1;min-width:0"><b>${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련')}</b><div class="muted">${fmtDay(m.day)}</div></div>
+      ${!j ? '<span class="tag warn">쓰기 ›</span>' : j.coach_ok ? '<span class="tag ok">코치 확인 ✓</span>' : '<span class="tag">작성함</span>'}</div>`;
+  }).join('');
+  const n = S.journals.filter(j => j.player_id === pid).length;
+  return `<h2>${S.me.role === 'parent' ? esc(memberById(pid)?.name || '자녀') + ' 일지' : '나의 일지'}</h2>
+    <div class="card"><div class="row"><div><div class="muted">작성한 일지</div><div class="score">${n}</div></div><div><div class="muted">코치 확인</div><div class="score">${S.journals.filter(j => j.player_id === pid && j.coach_ok).length}</div></div></div></div>
+    <div class="card"><div class="list">${rows || '<p class="muted" style="margin:0">아직 경기 영상이 없어요.</p>'}</div></div>`;
+}
+
+// ---------- 영상 올리기 / 수정 ----------
+ACT.newMatch = () => { S.view = { type: 'mform', id: null }; S.form = { kind: 'match', videos: [{ url: '', label: '' }] }; S.formInit = {}; render(); window.scrollTo(0, 0); };
+ACT.editMatch = (el) => {
+  const m = S.matches.find(x => x.id === el.dataset.id);
+  S.view = { type: 'mform', id: m.id, from: S.view };
+  S.form = { kind: m.kind, videos: (m.videos || []).length ? m.videos.map(v => ({ url: v.url, label: v.label || '' })) : [{ url: '', label: '' }] };
+  S.formInit = m; render(); window.scrollTo(0, 0);
+};
+function viewMatchForm() {
+  const m = S.formInit || {};
+  const f = S.form;
+  return `<button class="back" data-act="back">← 취소</button><h2>${S.view.id ? '영상 수정' : '영상 올리기'}</h2>
+    <div class="card">
+      <div class="chips">${[['match', '경기'], ['train', '훈련']].map(([k, n]) => `<button class="chip ${f.kind === k ? 'on' : ''}" data-act="fKind" data-v="${k}">${n}</button>`).join('')}</div>
+      <div class="k">날짜</div><input type="date" id="fday" value="${esc(m.day || today())}">
+      <div class="k">${f.kind === 'match' ? '상대팀' : '제목'}</div><input type="text" id="fopp" maxlength="40" value="${esc(m.opponent || '')}" placeholder="${f.kind === 'match' ? '예) 청라 FC' : '예) 패스 훈련'}">
+      ${f.kind === 'match' ? `<div class="k">점수 (우리 : 상대, 모르면 비워 두기)</div><div class="row"><input type="number" id="fus" min="0" max="99" inputmode="numeric" value="${m.our_score ?? ''}" style="text-align:center"><b style="flex:0 0 auto">:</b><input type="number" id="fthem" min="0" max="99" inputmode="numeric" value="${m.their_score ?? ''}" style="text-align:center"></div>` : ''}
+    </div>
+    <div class="card"><h3>영상 주소</h3><p class="muted" style="margin:-4px 0 6px">유튜브(일부 공개 추천)·Veo·드라이브 등 주소를 붙여 넣어 주세요. 전반/후반처럼 여러 개도 돼요.</p>
+      ${f.videos.map((v, i) => `<div style="border-top:${i ? '1px solid var(--line)' : '0'};padding-top:${i ? '12px' : '0'};margin-top:${i ? '12px' : '0'}">
+        <div class="row"><input type="text" id="vl${i}" maxlength="20" value="${esc(v.label)}" placeholder="${['전반', '후반', '하이라이트'][i] || '영상 ' + (i + 1)}" style="flex:0 0 110px">
+        ${f.videos.length > 1 ? `<button class="sm red" style="flex:0 0 auto" data-act="fDelV" data-v="${i}">빼기</button>` : ''}</div>
+        <input type="url" id="vu${i}" value="${esc(v.url)}" placeholder="https://youtu.be/..." style="margin-top:8px" inputmode="url"></div>`).join('')}
+      ${f.videos.length < 8 ? `<button class="btn ghost" data-act="fAddV">＋ 영상 하나 더</button>` : ''}
+    </div>
+    <div class="card"><h3>메모 (선택)</h3><textarea id="fmemo" maxlength="1000" placeholder="예) 오늘 포인트: 빌드업 때 측면 활용">${esc(m.memo || '')}</textarea></div>
+    <button class="btn" data-act="saveMatch">${S.view.id ? '저장' : '올리기'}</button>`;
+}
+function keepForm() {
+  S.form.videos = S.form.videos.map((v, i) => ({ url: val('vu' + i), label: val('vl' + i) }));
+  const n = id => val(id) === '' ? null : +val(id);
+  S.formInit = Object.assign({}, S.formInit || {}, { day: val('fday'), opponent: val('fopp'), memo: val('fmemo'),
+    our_score: document.getElementById('fus') ? n('fus') : (S.formInit || {}).our_score, their_score: document.getElementById('fthem') ? n('fthem') : (S.formInit || {}).their_score });
+}
+ACT.fKind = (el) => { keepForm(); S.form.kind = el.dataset.v; render(); };
+ACT.fAddV = () => { keepForm(); S.form.videos.push({ url: '', label: '' }); render(); };
+ACT.fDelV = (el) => { keepForm(); S.form.videos.splice(+el.dataset.v, 1); render(); };
+ACT.saveMatch = async (el) => {
+  keepForm();
+  const day = val('fday');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return toast('날짜를 골라 주세요');
+  const videos = S.form.videos.filter(v => v.url).map(v => ({ url: v.url, label: v.label }));
+  const bad = videos.find(v => !okUrl(v.url));
+  if (bad) return toast('영상 주소는 https:// 로 시작해야 해요');
+  const num = id => { const s = val(id); if (s === '') return null; const n = parseInt(s, 10); return n >= 0 && n <= 99 ? n : null; };
+  const row = { team_id: S.team, day, kind: S.form.kind, opponent: val('fopp') || null, memo: val('fmemo') || null, videos,
+    our_score: S.form.kind === 'match' ? num('fus') : null, their_score: S.form.kind === 'match' ? num('fthem') : null };
+  el.disabled = true;
+  try {
+    let id = S.view.id;
+    if (id) await q(sb.from('matches').update(row).eq('id', id));
+    else id = (await q(sb.from('matches').insert(Object.assign(row, { created_by: S.user.id })).select('id')))[0].id;
+    S.matches = await q(sb.from('matches').select('*').eq('team_id', S.team).order('day', { ascending: false }).order('created_at', { ascending: false }));
+    S.view = { type: 'match', id }; S.vi = 0; S.seek = 0;
+    render(); window.scrollTo(0, 0); loadComments(id); toast('저장했어요');
+  } catch { el.disabled = false; }
+};
+ACT.delMatch = async (el) => {
+  if (!confirm('이 영상과 선수 일지·코멘트가 모두 지워져요. 지울까요?')) return;
+  await q(sb.from('matches').delete().eq('id', el.dataset.id));
+  S.matches = S.matches.filter(x => x.id !== el.dataset.id);
+  S.journals = S.journals.filter(x => x.match_id !== el.dataset.id);
+  S.view = null; render(); toast('지웠어요');
+};
+
+// ---------- 팀 ----------
+function viewTeam() {
+  const t = S.teams[S.team];
+  const ap = S.members.filter(m => m.status === 'approved');
+  const pend = S.members.filter(m => m.status === 'pending');
+  const order = { admin: 0, coach: 1, player: 2, parent: 3 };
+  ap.sort((a, b) => order[a.role] - order[b.role] || (a.number ?? 999) - (b.number ?? 999) || a.name.localeCompare(b.name));
+  const players = ap.filter(m => m.role === 'player');
+  const mrow = m => `<div class="it">${m.role === 'player' ? `<span class="no">${m.number ?? ''}</span>` : `<span class="tag ${m.role === 'admin' ? 'lime' : ''}" style="flex:0 0 auto">${ROLE[m.role]}</span>`}
+      <div style="flex:1;min-width:0"><b>${esc(m.name)}</b>${m.user_id === S.user.id ? ' <span class="muted">(나)</span>' : ''}
+        ${m.role === 'parent' ? `<div class="muted">${m.player_id ? '자녀: ' + esc(memberById(m.player_id)?.name || '') : '자녀 연결 안 됨'}</div>` : ''}</div>
+      ${isStaff() && m.user_id !== S.user.id && (m.role !== 'admin' || isAdmin()) ? `<button class="sm" style="flex:0 0 auto" data-act="editMem" data-id="${m.id}">관리</button>` : ''}</div>`;
+  const editing = S.memEdit && S.members.find(m => m.id === S.memEdit);
+  const groups = [['코칭스태프', ap.filter(m => m.role === 'admin' || m.role === 'coach')], ['선수', players], ['보호자', ap.filter(m => m.role === 'parent')]];
+  return `<h2>팀</h2>
+    ${isStaff() ? `<div class="card center"><h3>초대 코드</h3><div class="code">${esc(t.code)}</div>
+      <p class="muted" style="margin:4px 0 0">이 숫자와 앱 주소를 단톡방에 보내면 가입할 수 있어요.</p>
+      <div class="row" style="margin-top:12px"><button class="sm lime" data-act="shareCode">초대 메시지 복사</button>${isAdmin() ? `<button class="sm" data-act="resetCode">코드 바꾸기</button>` : ''}</div></div>` : ''}
+    ${isStaff() && pend.length ? `<div class="card"><h3>가입 요청 <span class="dot">${pend.length}</span></h3><div class="list">${pend.map(m => `<div class="it"><span class="tag">${ROLE[m.role]}</span><div style="flex:1;min-width:0"><b>${esc(m.name)}</b>${m.number != null ? ` <span class="muted">${m.number}번</span>` : ''}
+        ${m.role === 'parent' ? `<div class="muted">${m.player_id ? '자녀: ' + esc(memberById(m.player_id)?.name || '') : '자녀 연결 필요'}</div>` : ''}</div>
+        <button class="sm lime" style="flex:0 0 auto" data-act="approve" data-id="${m.id}">승인</button><button class="sm red" style="flex:0 0 auto" data-act="reject" data-id="${m.id}">거절</button></div>`).join('')}</div></div>` : ''}
+    ${editing ? memEditor(editing, players) : ''}
+    ${groups.filter(g => g[1].length).map(([n, list]) => `<div class="card"><h3>${n} <span class="muted" style="font-weight:400">${list.length}</span></h3><div class="list">${list.map(mrow).join('')}</div></div>`).join('')}
+    ${isAdmin() ? `<div class="card"><h3>기능 켜기·끄기</h3><p class="muted" style="margin:-4px 0 4px">우리 팀에 필요한 것만 켜 두세요. 언제든 바꿀 수 있어요.</p>
+      ${[['journal', '선수 일지', '경기마다 선수가 일지를 쓰고 코치가 확인'], ['comments', '영상 코멘트', '영상 아래에 팀원 누구나 의견 남기기'], ['parents', '보호자 가입', '보호자도 가입해서 자녀 일지·영상 보기 (성인팀은 끄기)'], ['approve', '가입 승인', '끄면 코드만 있으면 바로 가입 (코치는 항상 승인)']]
+        .map(([k, n, d]) => `<div class="sw"><div class="tx"><b>${n}</b><span>${d}</span></div><button class="tog ${F(k) ? 'on' : ''}" data-act="feat" data-v="${k}" aria-label="${n} ${F(k) ? '끄기' : '켜기'}"></button></div>`).join('')}
+      <div class="k">팀 이름</div><div class="row"><input type="text" id="tname2" maxlength="40" value="${esc(t.name)}"><button class="sm" style="flex:0 0 auto" data-act="renameTeam">바꾸기</button></div></div>` : ''}
+    <div class="card"><h3>내 정보</h3><div class="muted">${ROLE[S.me.role]} · ${esc(S.me.name)}</div>
+      <button class="btn ghost" data-act="otherTeam">다른 팀 가입·만들기</button>
+      <button class="btn ghost" data-act="logout">로그아웃</button>
+      ${S.me.role !== 'admin' ? `<button class="btn red" data-act="leave">이 팀에서 나가기</button>` : ''}
+      ${t.owner === S.user.id ? `<button class="btn red" data-act="delTeam">팀 삭제</button>` : ''}</div>
+    <p class="muted center" style="font-size:12px">팀라커 TEAM LOCKER</p>`;
+}
+function memEditor(m, players) {
+  return `<div class="card" style="border:1.5px solid var(--lime)"><h3>${esc(m.name)} 관리</h3>
+    <div class="k" style="margin-top:0">이름</div><input type="text" id="me_name" maxlength="30" value="${esc(m.name)}">
+    <div class="k">역할</div><div class="chips">${(isAdmin() ? ['admin', 'coach', 'player', 'parent'] : ['coach', 'player', 'parent']).map(r => `<button class="chip ${S.memRole === r ? 'on' : ''}" data-act="memRole" data-v="${r}">${ROLE[r]}</button>`).join('')}</div>
+    ${S.memRole === 'player' ? `<div class="k">등번호</div><input type="number" id="me_num" min="0" max="999" value="${m.number ?? ''}">` : ''}
+    ${S.memRole === 'parent' ? `<div class="k">자녀 연결</div><select id="me_child"><option value="">선택 안 함</option>${players.map(p => `<option value="${p.id}" ${m.player_id === p.id ? 'selected' : ''}>${esc(p.name)}${p.number != null ? ' (' + p.number + ')' : ''}</option>`).join('')}</select>` : ''}
+    <div class="row" style="margin-top:12px"><button class="sm lime" data-act="saveMem">저장</button><button class="sm" data-act="closeMem">닫기</button><button class="sm red" data-act="kick" data-id="${m.id}">팀에서 내보내기</button></div></div>`;
+}
+ACT.editMem = (el) => { const m = S.members.find(x => x.id === el.dataset.id); S.memEdit = m.id; S.memRole = m.role; render(); window.scrollTo(0, 0); };
+ACT.memRole = (el) => { const n = val('me_name'); S.memRole = el.dataset.v; render(); const i = document.getElementById('me_name'); if (i) i.value = n; };
+ACT.closeMem = () => { S.memEdit = null; render(); };
+ACT.saveMem = async () => {
+  const name = val('me_name'); if (!name) return toast('이름을 넣어 주세요');
+  const up = { name, role: S.memRole };
+  if (S.memRole === 'player') { const n = val('me_num'); up.number = n === '' ? null : parseInt(n, 10); up.player_id = null; }
+  else up.number = null;
+  if (S.memRole === 'parent') up.player_id = val('me_child') || null; else if (S.memRole !== 'player') up.player_id = null;
+  await q(sb.from('members').update(up).eq('id', S.memEdit));
+  S.memEdit = null; await loadTeam(); toast('저장했어요');
+};
+ACT.kick = async (el) => {
+  const m = S.members.find(x => x.id === el.dataset.id);
+  if (!confirm(`${m.name}님을 팀에서 내보낼까요? 이 사람이 쓴 일지도 함께 지워져요.`)) return;
+  await q(sb.from('members').delete().eq('id', m.id));
+  S.memEdit = null; await loadTeam(); toast('내보냈어요');
+};
+ACT.approve = async (el) => { await q(sb.from('members').update({ status: 'approved' }).eq('id', el.dataset.id)); await loadTeam(); toast('승인했어요'); };
+ACT.reject = async (el) => { if (!confirm('가입 요청을 거절할까요?')) return; await q(sb.from('members').delete().eq('id', el.dataset.id)); await loadTeam(); };
+ACT.feat = async (el) => {
+  const t = S.teams[S.team]; const k = el.dataset.v;
+  const features = Object.assign({ journal: true, parents: true, approve: true, comments: true }, t.features || {});
+  features[k] = !F(k);
+  await q(sb.from('teams').update({ features }).eq('id', t.id));
+  t.features = features; render();
+};
+ACT.renameTeam = async () => { const n = val('tname2'); if (!n) return; await q(sb.from('teams').update({ name: n }).eq('id', S.team)); S.teams[S.team].name = n; render(); toast('팀 이름을 바꿨어요'); };
+ACT.resetCode = async () => {
+  if (!confirm('초대 코드를 새로 만들까요? 예전 코드로는 더 이상 가입할 수 없어요.')) return;
+  S.teams[S.team].code = await q(sb.rpc('reset_team_code', { p_team: S.team })); render(); toast('새 코드를 만들었어요');
+};
+ACT.shareCode = async () => {
+  const t = S.teams[S.team];
+  const msg = `[팀라커] ${t.name} 팀에 초대합니다!\n\n1) 아래 주소를 눌러 카카오로 시작하기\n${location.origin}\n2) [초대 코드로 가입하기] → 코드 ${t.code} 입력\n\n경기 영상과 일지를 팀라커에서 함께 봐요 ⚽`;
+  try { await navigator.clipboard.writeText(msg); toast('복사했어요. 단톡방에 붙여 넣어 주세요'); }
+  catch { prompt('아래 내용을 복사해 주세요', msg); }
+};
+ACT.otherTeam = () => viewStart(`<button class="back" data-act="home">← 돌아가기</button>`);
+ACT.leave = async () => {
+  if (!confirm('이 팀에서 나갈까요? 내가 쓴 일지도 함께 지워져요.')) return;
+  await q(sb.from('members').delete().eq('id', S.me.id));
+  ls.set('tl_team', null); await loadMine(); S.view = null; route();
+};
+ACT.delTeam = async () => {
+  const t = S.teams[S.team];
+  const typed = prompt(`팀을 지우면 영상·일지·코멘트가 모두 사라지고 되돌릴 수 없어요.\n지우려면 팀 이름 "${t.name}"을 똑같이 적어 주세요.`);
+  if (typed === null) return;
+  if (typed.trim() !== t.name) return toast('팀 이름이 달라서 지우지 않았어요');
+  await q(sb.rpc('delete_team', { p_team: t.id }));
+  ls.set('tl_team', null); await loadMine(); S.view = null; route(); toast('팀을 지웠어요');
+};
+
+// ---------- 클릭 연결 ----------
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !ACT[el.dataset.act]) return;
+  if (el.tagName === 'A') return;
+  e.preventDefault();
+  Promise.resolve(ACT[el.dataset.act](el)).catch(err => console.error(err));
+});
+boot().catch(e => { console.error(e); $app().innerHTML = `<div class="hero"><img src="/logo.svg" alt=""><h1>팀라커</h1><p>연결이 원활하지 않아요.<br>잠시 후 다시 열어 주세요.</p><button class="btn" style="max-width:240px;margin:16px auto" onclick="location.reload()">다시 시도</button></div>`; });
