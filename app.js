@@ -359,9 +359,70 @@ function viewPlatform() {
       <button class="btn ghost" data-act="goPlatform">새로고침</button></div>
     ${done.length ? `<div class="card"><h3>처리한 신청</h3><div class="list">${done.map(card).join('')}</div></div>` : ''}
     <div class="card"><h3>전체 팀 <span class="muted" style="font-weight:400">${teams.length}</span></h3>
-      <div class="list">${teams.map(t => `<div class="it">${teamImg(t, 36)}<div style="flex:1;min-width:0"><b>${esc(t.name)}</b><div class="muted">인원 ${t.members} · 영상 ${t.matches} · ${fmtDT(t.created_at)}</div></div></div>`).join('') || '<p class="muted" style="margin:0">아직 팀이 없어요.</p>'}</div></div>
+      <p class="muted" style="margin:0 0 6px;font-size:13px">팀을 누르면 그 팀의 영상과 코멘트를 볼 수 있어요 (보기만 가능)</p>
+      <div class="list">${teams.map(t => `<div class="it" data-act="pfTeam" data-id="${t.id}" style="cursor:pointer">${teamImg(t, 36)}<div style="flex:1;min-width:0"><b>${esc(t.name)}</b><div class="muted">인원 ${t.members} · 영상 ${t.matches} · ${fmtDT(t.created_at)}</div></div><span class="muted">›</span></div>`).join('') || '<p class="muted" style="margin:0">아직 팀이 없어요.</p>'}</div></div>
   </div>`;
 }
+// 운영자: 다른 팀 영상·코멘트 보기 (보기 전용)
+ACT.pfTeam = async (el) => {
+  const t = S.pf.teams.find(x => x.id === el.dataset.id); if (!t) return;
+  const matches = await q(sb.from('matches').select('*').eq('team_id', t.id).order('day', { ascending: false }).order('created_at', { ascending: false }));
+  S.pfv = { t, matches, mid: null, comments: [], div: 'all' }; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
+};
+function viewPfTeam() {
+  const { t, matches, mid, div } = S.pfv;
+  const ro = '<span class="tag" style="margin-left:6px">보기 전용</span>';
+  if (mid) {
+    const m = matches.find(x => x.id === mid);
+    const vc = S.pfv.comments.filter(c => !c.journal_id);
+    const sc = m.kind === 'match' && m.our_score != null && m.their_score != null ? `<span class="score" style="font-size:28px">${m.our_score} : ${m.their_score}</span>` : '';
+    $app().innerHTML = `<div class="wrap" style="padding-top:20px">
+      <button class="back" data-act="pfBack">← ${esc(t.name)} 영상 목록</button>
+      ${playerBox(m).replace(/data-act="vtab"/g, 'data-act="pfVtab"')}
+      <div class="row" style="margin:14px 0 6px;align-items:flex-start"><div style="flex:1"><div class="muted">${fmtDay(m.day)} · ${m.kind === 'match' ? '경기' : '훈련'} ${divTag(m.division)}</div>
+        <h2 style="margin:2px 0 0">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</h2></div>${sc}</div>
+      ${m.memo ? `<div class="card" style="white-space:pre-wrap;line-height:1.6">${esc(m.memo)}</div>` : ''}
+      <div class="card"><h3>영상 코멘트 <span class="muted" style="font-weight:400">${vc.length}</span>${ro}</h3>
+        ${vc.map(c => `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="pfSeek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
+          <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`).join('') || '<p class="muted" style="margin:0">아직 코멘트가 없어요.</p>'}</div>
+    </div>`;
+    return;
+  }
+  const divs = [...new Set(matches.map(m => m.division).filter(Boolean))];
+  const list = matches.filter(m => div === 'all' || m.division === div);
+  let lastMon = '', rows = '';
+  list.forEach(m => {
+    const mon = m.day.slice(0, 7);
+    if (mon !== lastMon) { lastMon = mon; const [y, mo] = mon.split('-'); rows += `<div class="k" style="margin:16px 0 6px">${y}년 ${+mo}월</div>`; }
+    const th = thumbOf(m), n = (m.videos || []).length;
+    rows += `<button class="mcard" data-act="pfOpen" data-id="${m.id}">
+      <div class="thumb" style="${th ? `background-image:url('${th}')` : 'background:linear-gradient(135deg,#18233D,#0B1220)'}">
+        <span class="play">${PLAY}</span><span class="cnt">${n ? '영상 ' + n + '개' : '영상 없음'}</span>
+        <span class="kind"><span class="tag ${m.kind === 'match' ? 'lime' : ''}">${m.kind === 'match' ? '경기' : '훈련'}</span> ${divTag(m.division)}</span></div>
+      <div class="minfo"><div style="flex:1;min-width:0"><div class="d">${fmtDay(m.day)}</div>
+        <div class="o">${m.kind === 'match' ? 'vs ' + esc(m.opponent || '상대팀') : esc(m.opponent || '훈련 영상')}</div></div></div></button>`;
+  });
+  $app().innerHTML = `<div class="wrap" style="padding-top:20px">
+    <button class="back" data-act="goPlatform">← 운영자 메뉴</button>
+    <div class="row" style="margin-bottom:6px;justify-content:flex-start;gap:10px">${teamImg(t, 40)}<h2 style="margin:0;flex:1">${esc(t.name)}</h2></div>
+    <p class="muted" style="margin:0 0 12px">운영자 보기 전용 · 영상 ${matches.length}개 · 선수 일지는 보이지 않아요</p>
+    ${divs.length ? `<div class="chips" style="margin-bottom:10px">${[['all', '모든 반']].concat(divs.map(d => [d, d])).map(([k, nm]) => `<button class="chip ${div === k ? 'on' : ''}" data-act="pfDiv" data-v="${esc(k)}">${esc(nm)}</button>`).join('')}</div>` : ''}
+    ${rows || '<div class="card center" style="padding:30px 16px"><div style="font-size:36px">🎬</div><p class="muted">아직 올린 영상이 없어요</p></div>'}
+  </div>`;
+}
+ACT.pfDiv = (el) => { S.pfv.div = el.dataset.v; viewPfTeam(); };
+ACT.pfOpen = async (el) => {
+  S.pfv.mid = el.dataset.id; S.pfv.comments = []; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
+  const c = await q(sb.from('comments').select('*').eq('match_id', el.dataset.id).is('journal_id', null).order('created_at'));
+  if (S.pfv.mid === el.dataset.id) { S.pfv.comments = c; viewPfTeam(); }
+};
+ACT.pfBack = () => { S.pfv.mid = null; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0); };
+ACT.pfVtab = (el) => { S.vi = +el.dataset.v; S.seek = 0; viewPfTeam(); };
+ACT.pfSeek = (el) => {
+  const m = S.pfv.matches.find(x => x.id === S.pfv.mid) || {}; const vs = m.videos || [];
+  if (vs.length && !ytId((vs[S.vi] || {}).url)) { const i = vs.findIndex(v => ytId(v.url)); if (i >= 0) S.vi = i; }
+  S.seek = +el.dataset.t; viewPfTeam(); window.scrollTo(0, 0);
+};
 ACT.pfOk = async (el) => { await q(sb.rpc('decide_coach', { p_id: el.dataset.id, p_ok: true })); toast('승인했어요. 이제 그 지도자가 팀을 만들 수 있어요'); ACT.goPlatform(); };
 ACT.pfNo = async (el) => {
   const why = prompt('거절 사유를 적어 주세요 (지도자에게 보여요)\n예) 팀 정보를 조금 더 자세히 적어 주세요', '');
