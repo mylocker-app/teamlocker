@@ -123,13 +123,16 @@ function route() {
 
 async function loadTeam() {
   const t = S.team;
-  const [ms, mem, jr] = await Promise.all([
+  const [ms, mem, jr, nt] = await Promise.all([
     q(sb.from('matches').select('*').eq('team_id', t).order('day', { ascending: false }).order('created_at', { ascending: false })),
     q(sb.from('members').select('*').eq('team_id', t).order('created_at')),
-    q(sb.from('journals').select('*').eq('team_id', t))]);
-  S.matches = ms; S.members = mem; S.journals = jr;
+    q(sb.from('journals').select('*').eq('team_id', t)),
+    q(sb.from('notices').select('*').eq('team_id', t).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(100))]);
+  S.matches = ms; S.members = mem; S.journals = jr; S.notices = nt;
   S.me = mem.find(m => m.user_id === S.user.id) || S.me;
+  deepLink();
   render();
+  pushRefresh();
 }
 
 // ---------- 로그인 ----------
@@ -460,8 +463,9 @@ ACT.pfNo = async (el) => {
 // ---------- 공통 화면 틀 ----------
 function render() {
   const t = S.teams[S.team];
-  const tabs = [['match', '▶', '경기 영상']];
+  const tabs = [['match', '▶', '경기 영상'], ['notice', '📢', '공지']];
   if (F('journal')) tabs.push(['jr', '✎', '일지']);
+  const ntNew = noticeUnread();
   tabs.push(['team', '☰', '팀']);
   if (!tabs.some(x => x[0] === S.tab)) S.tab = 'match';
   const pend = isStaff() ? S.members.filter(m => m.status === 'pending' && m.user_id).length : 0;
@@ -470,14 +474,16 @@ function render() {
   if (S.view && S.view.type === 'match') body = viewMatch();
   else if (S.view && S.view.type === 'mform') body = viewMatchForm();
   else if (S.view && S.view.type === 'journal') body = viewJournalStaff();
-  else body = S.tab === 'match' ? viewMatches() : S.tab === 'jr' ? viewJournals() : viewTeam();
+  else if (S.view && S.view.type === 'nform') body = viewNoticeForm();
+  else body = S.tab === 'match' ? viewMatches() : S.tab === 'notice' ? viewNotices() : S.tab === 'jr' ? viewJournals() : viewTeam();
+  if (S.tab === 'notice' && !S.view) noticeSeen();
   $app().innerHTML = `
   <div class="top">${teamImg(t, 34)}<div><div class="t1">${esc(t?.name || '')}</div><div class="t2">팀라커 · ${ROLE[S.me.role]} ${esc(S.me.name)}</div></div><div class="sp"></div>
     ${S.platform ? `<button class="sm" data-act="goPlatform">운영자</button>` : ''}${S.mems.filter(m => m.status === 'approved').length > 1 ? `<button class="sm" style="margin-left:6px" data-act="switchTeam">팀 바꾸기</button>` : ''}</div>
   <div class="wrap">${body}</div>
-  <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}</button>`).join('')}</div></nav>`;
+  <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}${k === 'notice' && ntNew && S.tab !== 'notice' ? `<span class="dot">${ntNew}</span>` : ''}</button>`).join('')}</div></nav>`;
 }
-ACT.tab = (el) => { S.tab = el.dataset.v; S.view = null; render(); window.scrollTo(0, 0); };
+ACT.tab = (el) => { if (el.dataset.v === 'notice' && S.tab !== 'notice') S.ntSeenBefore = null; S.tab = el.dataset.v; S.view = null; render(); window.scrollTo(0, 0); };
 ACT.switchTeam = () => {
   const ok = S.mems.filter(m => m.status === 'approved');
   const i = ok.findIndex(m => m.team_id === S.team);
@@ -485,6 +491,155 @@ ACT.switchTeam = () => {
   ls.set('tl_team', nx.team_id); S.me = nx; S.team = nx.team_id; S.view = null; S.tab = 'match';
   loadTeam();
 };
+
+// ---------- 공지사항 ----------
+const ntKey = () => 'tl_nseen_' + S.user.id.slice(0, 8) + '_' + S.team;
+function noticeUnread() { const seen = ls.get(ntKey(), ''); return (S.notices || []).filter(n => n.created_at > seen && n.author !== S.user.id).length; }
+function noticeSeen() { const top = (S.notices || []).reduce((a, n) => n.created_at > a ? n.created_at : a, ''); if (top) ls.set(ntKey(), top); }
+function viewNotices() {
+  const list = S.notices || [];
+  const seen = S.ntSeenBefore != null ? S.ntSeenBefore : (S.ntSeenBefore = ls.get(ntKey(), ''));
+  const card = n => {
+    const open = S.ntOpen === n.id || list.length <= 3 || n.pinned;
+    const isNew = n.created_at > seen && n.author !== S.user.id;
+    return `<div class="card" style="${n.pinned ? 'border:1.5px solid var(--lime)' : ''}">
+      <div class="row" style="align-items:flex-start;gap:8px;cursor:pointer" data-act="ntOpen" data-id="${n.id}">
+        <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:17px">${n.pinned ? '📌 ' : ''}${esc(n.title)}${isNew ? ' <span class="tag lime" style="font-size:11px">NEW</span>' : ''}</div>
+        <div class="muted" style="font-size:12px;margin-top:3px">${esc(n.author_name)} · ${fmtDT(n.created_at)}${n.updated_at && n.updated_at.slice(0, 16) !== n.created_at.slice(0, 16) ? ' · 수정됨' : ''}</div></div>
+        ${!open ? '<span class="muted">›</span>' : ''}</div>
+      ${open && n.body ? `<div style="white-space:pre-wrap;line-height:1.65;margin-top:10px">${linkify(n.body)}</div>` : ''}
+      ${open && isAdmin() ? `<div class="row" style="margin-top:12px"><button class="sm" data-act="ntEdit" data-id="${n.id}">✎ 수정</button><button class="sm red" data-act="ntDel" data-id="${n.id}">삭제</button></div>` : ''}
+    </div>`;
+  };
+  return `<div class="row" style="margin-bottom:12px"><h2 style="margin:0">우리 팀 공지</h2>
+      ${isAdmin() ? `<button class="sm lime" style="flex:0 0 auto" data-act="ntNew">＋ 공지 쓰기</button>` : ''}</div>
+    ${pushCard(true)}
+    ${list.map(card).join('') || `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">📢</div><h3 style="margin-top:8px">아직 공지가 없어요</h3>
+      <p class="muted">${isAdmin() ? '[＋ 공지 쓰기]로 경기 일정, 준비물 같은 소식을 알려 주세요.<br>알림을 켠 사람 휴대폰에 바로 울려요.' : '감독님이 공지를 올리면 여기에 보여요.'}</p></div>`}`;
+}
+function linkify(t) { return esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer" style="color:var(--lime);word-break:break-all">${u}</a>`); }
+ACT.ntOpen = (el) => { S.ntOpen = S.ntOpen === el.dataset.id ? null : el.dataset.id; render(); };
+ACT.ntNew = () => { S.view = { type: 'nform', id: null }; S.nform = { title: '', body: '', pinned: false, push: true }; render(); window.scrollTo(0, 0); };
+ACT.ntEdit = (el) => { const n = S.notices.find(x => x.id === el.dataset.id); if (!n) return; S.view = { type: 'nform', id: n.id }; S.nform = { title: n.title, body: n.body, pinned: n.pinned, push: false }; render(); window.scrollTo(0, 0); };
+function viewNoticeForm() {
+  const f = S.nform, edit = !!S.view.id;
+  return `<button class="back" data-act="ntCancel">← 공지</button>
+    <h2>${edit ? '공지 고치기' : '새 공지'}</h2>
+    <div class="card">
+      <div class="k" style="margin-top:0">제목</div><input type="text" id="ntitle" maxlength="80" value="${esc(f.title)}" placeholder="예) 12/20(토) 연습경기 안내">
+      <div class="k">내용</div><textarea id="nbody" maxlength="3000" style="min-height:160px" placeholder="예) 9시까지 운동장 집합, 물·간식 준비해 주세요">${esc(f.body)}</textarea>
+      <label style="display:flex;align-items:center;gap:10px;margin-top:14px;font-size:15px"><input type="checkbox" id="npin" ${f.pinned ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 auto;margin:0"> 맨 위에 고정 📌</label>
+      ${edit ? '' : `<label style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px"><input type="checkbox" id="npush" ${f.push ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 auto;margin:0"> 팀원 휴대폰에 알림 보내기 🔔</label>`}
+      <button class="btn" data-act="ntSave">${edit ? '저장' : '공지 올리기'}</button>
+    </div>`;
+}
+ACT.ntCancel = () => { S.view = null; render(); };
+ACT.ntSave = async (el) => {
+  const title = val('ntitle'), body = (document.getElementById('nbody').value || '').trim();
+  const pinned = document.getElementById('npin').checked, push = !!(document.getElementById('npush') || {}).checked;
+  if (!title) return toast('제목을 적어 주세요');
+  el.disabled = true;
+  const wasEdit = !!S.view.id;
+  try {
+    if (S.view.id) await q(sb.from('notices').update({ title, body, pinned }).eq('id', S.view.id));
+    else {
+      const id = (await q(sb.from('notices').insert({ team_id: S.team, author: S.user.id, author_name: S.me.name, title, body, pinned }).select('id')))[0].id;
+      if (push) sendPush('notice', id);
+    }
+    S.notices = await q(sb.from('notices').select('*').eq('team_id', S.team).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(100));
+    S.view = null; S.tab = 'notice'; render(); window.scrollTo(0, 0); toast(wasEdit ? '고쳤어요' : push ? '공지를 올리고 알림을 보냈어요' : '공지를 올렸어요');
+  } catch { el.disabled = false; }
+};
+ACT.ntDel = async (el) => {
+  if (!confirm('이 공지를 지울까요?')) return;
+  await q(sb.from('notices').delete().eq('id', el.dataset.id));
+  S.notices = S.notices.filter(x => x.id !== el.dataset.id); render(); toast('지웠어요');
+};
+// 알림에서 눌러 들어온 경우
+function deepLink() {
+  const p = new URLSearchParams(location.search), go = p.get('go'), id = p.get('id');
+  if (!go) return;
+  history.replaceState(null, '', '/');
+  if (go === 'notice') { S.tab = 'notice'; S.view = null; S.ntOpen = id; }
+  else if (go === 'match' && S.matches.some(m => m.id === id)) { S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; loadComments(id); }
+}
+navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data && e.data.type === 'open' && S.team) { history.replaceState(null, '', e.data.url); loadTeam(); }
+});
+
+// ---------- 휴대폰 푸시 알림 ----------
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const inKakao = () => /KAKAOTALK/i.test(navigator.userAgent);
+function pushSupport() {
+  if (inKakao()) return 'kakao';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return isIOS() && !isStandalone() ? 'ios-install' : 'no';
+  return 'ok';
+}
+async function pushRefresh() {
+  if (pushSupport() !== 'ok') { S.push = pushSupport(); return; }
+  if (Notification.permission === 'denied') { S.push = 'denied'; return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    const prev = S.push;
+    S.push = sub ? 'on' : 'off';
+    if (sub) savePushSub(sub); // 다른 계정으로 바뀌었을 때도 내 폰으로 다시 등록
+    if (prev !== S.push && S.team) render();
+  } catch { S.push = 'off'; }
+}
+function savePushSub(sub) {
+  const j = sub.toJSON();
+  return q(sb.rpc('save_push_sub', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
+}
+const b64ToU8 = s => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+async function vapidKey() {
+  let k = await q(sb.rpc('vapid_public_key'));
+  if (!k) { const { data } = await sb.functions.invoke('send-push', { body: { op: 'init' } }); k = data && data.publicKey; }
+  return k;
+}
+ACT.pushOn = async (el) => {
+  el.disabled = true;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { S.push = perm === 'denied' ? 'denied' : 'off'; render(); return toast('알림이 허용되지 않았어요'); }
+    const key = await vapidKey();
+    if (!key) throw new Error('key');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    await savePushSub(sub);
+    S.push = 'on'; render(); toast('알림을 켰어요 🔔');
+  } catch (e) { console.error(e); el.disabled = false; toast('알림을 켜지 못했어요. 잠시 후 다시 해 주세요'); }
+};
+ACT.pushOff = async () => {
+  if (!confirm('이 휴대폰에서 팀라커 알림을 끌까요?')) return;
+  try {
+    const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+    if (sub) { await q(sb.rpc('remove_push_sub', { p_endpoint: sub.endpoint })); await sub.unsubscribe(); }
+  } catch { }
+  S.push = 'off'; render(); toast('알림을 껐어요');
+};
+ACT.pushHide = () => { ls.set('tl_push_hide', '1'); render(); };
+function pushCard(compact) {
+  const st = S.push;
+  if (!st) return '';
+  if (st === 'on') return compact ? '' : `<div class="card"><div class="row"><div><b>🔔 휴대폰 알림 켜짐</b><div class="muted" style="font-size:13px">새 영상·공지가 올라오면 알려 드려요</div></div><button class="sm" style="flex:0 0 auto" data-act="pushOff">끄기</button></div></div>`;
+  if (compact && ls.get('tl_push_hide', '')) return '';
+  const hide = compact ? `<button class="sm" style="flex:0 0 auto;border:0;color:var(--mute)" data-act="pushHide">닫기</button>` : '';
+  const box = (title, msg, btn) => `<div class="card" style="border:1.5px solid var(--lime)"><div class="row" style="align-items:flex-start"><div style="flex:1"><b>${title}</b><div class="muted" style="font-size:13px;margin-top:3px;line-height:1.55">${msg}</div></div>${hide}</div>${btn || ''}</div>`;
+  if (st === 'off') return box('🔔 휴대폰 알림 받기', '새 경기 영상과 팀 공지가 올라오면 휴대폰에 알림이 울려요.', `<button class="btn" data-act="pushOn">알림 켜기</button>`);
+  if (st === 'ios-install') return box('🔔 아이폰은 홈 화면에 추가해야 알림이 와요', 'Safari 아래쪽 공유 버튼(□↑) → <b>홈 화면에 추가</b> → 홈 화면의 팀라커 아이콘으로 열고 여기서 [알림 켜기]를 눌러 주세요. (iOS 16.4 이상)');
+  if (st === 'kakao') return box('🔔 카카오톡 안에서는 알림을 켤 수 없어요', '오른쪽 위 ⋮ 메뉴 → <b>다른 브라우저로 열기</b>(아이폰은 Safari) → 홈 화면에 추가한 뒤 알림을 켜 주세요.');
+  if (st === 'denied') return box('🔕 알림이 막혀 있어요', '휴대폰 <b>설정 → 알림</b>(또는 브라우저 사이트 설정)에서 팀라커 알림을 허용으로 바꾼 뒤 다시 열어 주세요.');
+  return compact ? '' : box('🔕 이 브라우저는 알림을 지원하지 않아요', '안드로이드는 Chrome, 아이폰은 Safari에서 홈 화면에 추가해 주세요.');
+}
+async function sendPush(kind, id) {
+  try {
+    const { data, error } = await sb.functions.invoke('send-push', { body: { kind, id } });
+    if (error) console.warn('push', error); else console.log('push', data);
+  } catch (e) { console.warn('push', e); }
+}
 
 // ---------- 경기 영상 목록 ----------
 function jrState(matchId) {
@@ -818,9 +973,10 @@ ACT.saveMatch = async (el) => {
     our_score: S.form.kind === 'match' ? num('fus') : null, their_score: S.form.kind === 'match' ? num('fthem') : null };
   el.disabled = true;
   try {
-    let id = S.view.id;
+    let id = S.view.id; const isNew = !id;
     if (id) await q(sb.from('matches').update(row).eq('id', id));
     else id = (await q(sb.from('matches').insert(Object.assign(row, { created_by: S.user.id })).select('id')))[0].id;
+    if (isNew) sendPush('match', id);
     S.matches = await q(sb.from('matches').select('*').eq('team_id', S.team).order('day', { ascending: false }).order('created_at', { ascending: false }));
     S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; S.calMonth = ym(day); S.calDay = day;
     render(); window.scrollTo(0, 0); loadComments(id); toast('저장했어요');
@@ -836,6 +992,9 @@ ACT.delMatch = async (el) => {
 
 // ---------- 팀 ----------
 function viewTeam() {
+  return pushCard() + viewTeamInner();
+}
+function viewTeamInner() {
   const t = S.teams[S.team];
   const ap = S.members.filter(m => m.status === 'approved');
   const pend = S.members.filter(m => m.status === 'pending' && m.user_id);
