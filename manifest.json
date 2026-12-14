@@ -1,6 +1,6 @@
 {
-  "name": "팀라커 TEAM LOCKER",
-  "short_name": "팀라커",
+  "name": "매치라커 MATCH LOCKER",
+  "short_name": "매치라커",
   "description": "우리 팀 경기 영상과 일지를 한곳에",
   "start_url": "/",
   "display": "standalone",

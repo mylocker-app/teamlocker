@@ -1,5 +1,5 @@
-// 팀라커 서비스워커: 홈 화면 설치 + 휴대폰 알림. 화면 파일만 저장하고, 데이터는 항상 서버에서 받음
-const C = 'teamlocker-v2';
+// 매치라커 서비스워커: 홈 화면 설치 + 휴대폰 알림. 화면 파일만 저장하고, 데이터는 항상 서버에서 받음
+const C = 'matchlocker-v3';
 const FILES = ['/', '/index.html', '/app.js', '/config.js', '/logo.svg', '/icon-192.png', '/manifest.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -18,7 +18,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   const url = typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/';
-  e.waitUntil(self.registration.showNotification(d.title || '팀라커', {
+  e.waitUntil(self.registration.showNotification(d.title || '매치라커', {
     body: d.body || '새 소식이 있어요', icon: '/icon-192.png', badge: '/icon-192.png',
     tag: d.tag || undefined, renotify: !!d.tag, data: { url }, vibrate: [120, 60, 120]
   }));

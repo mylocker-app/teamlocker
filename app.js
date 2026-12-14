@@ -1,4 +1,4 @@
-// 팀라커 TEAM LOCKER — 경기 영상 · 일지 · 코멘트
+// 매치라커 MATCH LOCKER — 경기 영상 · 일지 · 코멘트
 'use strict';
 const sb = window.supabase.createClient(TL_CONFIG.url, TL_CONFIG.key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -138,7 +138,7 @@ async function loadTeam() {
 // ---------- 로그인 ----------
 function viewLogin() {
   $app().innerHTML = `
-  <div class="hero"><img src="/logo.svg" alt=""><h1>팀라커</h1><div class="en">TEAM LOCKER</div>
+  <div class="hero"><img src="/logo.svg" alt=""><h1>매치라커</h1><div class="en">MATCH LOCKER</div>
   <p>우리 팀 경기 영상을 한곳에.<br>보고, 돌아보고, 함께 성장해요.</p></div>
   <div class="wrap">
     <button class="btn kakao" data-act="kakao">카카오로 시작하기</button>
@@ -212,7 +212,7 @@ ACT.goReq = () => {
     <button class="back" data-act="home">← 뒤로</button>
     <h2>새 팀 만들기 신청</h2>
     <div class="card">
-      <p class="muted" style="margin-top:0">팀라커 운영자가 확인 후 승인하면 팀을 만들 수 있어요.<br><b style="color:var(--lime)">승인은 신청 후 2~3일 정도 걸려요.</b></p>
+      <p class="muted" style="margin-top:0">매치라커 운영자가 확인 후 승인하면 팀을 만들 수 있어요.<br><b style="color:var(--lime)">승인은 신청 후 2~3일 정도 걸려요.</b></p>
       <div class="k">팀(클럽) 이름 *</div><input type="text" id="rteam" maxlength="40" value="${esc(c.team_name || '')}" placeholder="예) 청라 FC">
       <div class="k">직책 *</div><div class="chips">${['감독', '코치'].map(r => `<button class="chip ${S.reqRole === r ? 'on' : ''}" data-act="reqRole" data-v="${r}">${r}</button>`).join('')}</div>
       <div class="k">이름 *</div><input type="text" id="rname" maxlength="30" value="${esc(c.name || nick())}" placeholder="예) 김민수">
@@ -478,7 +478,7 @@ function render() {
   else body = S.tab === 'match' ? viewMatches() : S.tab === 'notice' ? viewNotices() : S.tab === 'jr' ? viewJournals() : viewTeam();
   if (S.tab === 'notice' && !S.view) noticeSeen();
   $app().innerHTML = `
-  <div class="top">${teamImg(t, 34)}<div><div class="t1">${esc(t?.name || '')}</div><div class="t2">팀라커 · ${ROLE[S.me.role]} ${esc(S.me.name)}</div></div><div class="sp"></div>
+  <div class="top">${teamImg(t, 34)}<div><div class="t1">${esc(t?.name || '')}</div><div class="t2">매치라커 · ${ROLE[S.me.role]} ${esc(S.me.name)}</div></div><div class="sp"></div>
     ${S.platform ? `<button class="sm" data-act="goPlatform">운영자</button>` : ''}${S.mems.filter(m => m.status === 'approved').length > 1 ? `<button class="sm" style="margin-left:6px" data-act="switchTeam">팀 바꾸기</button>` : ''}</div>
   <div class="wrap">${body}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}${k === 'notice' && ntNew && S.tab !== 'notice' ? `<span class="dot">${ntNew}</span>` : ''}</button>`).join('')}</div></nav>`;
@@ -613,7 +613,7 @@ ACT.pushOn = async (el) => {
   } catch (e) { console.error(e); el.disabled = false; toast('알림을 켜지 못했어요. 잠시 후 다시 해 주세요'); }
 };
 ACT.pushOff = async () => {
-  if (!confirm('이 휴대폰에서 팀라커 알림을 끌까요?')) return;
+  if (!confirm('이 휴대폰에서 매치라커 알림을 끌까요?')) return;
   try {
     const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
     if (sub) { await q(sb.rpc('remove_push_sub', { p_endpoint: sub.endpoint })); await sub.unsubscribe(); }
@@ -629,9 +629,9 @@ function pushCard(compact) {
   const hide = compact ? `<button class="sm" style="flex:0 0 auto;border:0;color:var(--mute)" data-act="pushHide">닫기</button>` : '';
   const box = (title, msg, btn) => `<div class="card" style="border:1.5px solid var(--lime)"><div class="row" style="align-items:flex-start"><div style="flex:1"><b>${title}</b><div class="muted" style="font-size:13px;margin-top:3px;line-height:1.55">${msg}</div></div>${hide}</div>${btn || ''}</div>`;
   if (st === 'off') return box('🔔 휴대폰 알림 받기', '새 경기 영상과 팀 공지가 올라오면 휴대폰에 알림이 울려요.', `<button class="btn" data-act="pushOn">알림 켜기</button>`);
-  if (st === 'ios-install') return box('🔔 아이폰은 홈 화면에 추가해야 알림이 와요', 'Safari 아래쪽 공유 버튼(□↑) → <b>홈 화면에 추가</b> → 홈 화면의 팀라커 아이콘으로 열고 여기서 [알림 켜기]를 눌러 주세요. (iOS 16.4 이상)');
+  if (st === 'ios-install') return box('🔔 아이폰은 홈 화면에 추가해야 알림이 와요', 'Safari 아래쪽 공유 버튼(□↑) → <b>홈 화면에 추가</b> → 홈 화면의 매치라커 아이콘으로 열고 여기서 [알림 켜기]를 눌러 주세요. (iOS 16.4 이상)');
   if (st === 'kakao') return box('🔔 카카오톡 안에서는 알림을 켤 수 없어요', '오른쪽 위 ⋮ 메뉴 → <b>다른 브라우저로 열기</b>(아이폰은 Safari) → 홈 화면에 추가한 뒤 알림을 켜 주세요.');
-  if (st === 'denied') return box('🔕 알림이 막혀 있어요', '휴대폰 <b>설정 → 알림</b>(또는 브라우저 사이트 설정)에서 팀라커 알림을 허용으로 바꾼 뒤 다시 열어 주세요.');
+  if (st === 'denied') return box('🔕 알림이 막혀 있어요', '휴대폰 <b>설정 → 알림</b>(또는 브라우저 사이트 설정)에서 매치라커 알림을 허용으로 바꾼 뒤 다시 열어 주세요.');
   return compact ? '' : box('🔕 이 브라우저는 알림을 지원하지 않아요', '안드로이드는 Chrome, 아이폰은 Safari에서 홈 화면에 추가해 주세요.');
 }
 async function sendPush(kind, id) {
@@ -1030,7 +1030,7 @@ function viewTeamInner() {
       <button class="btn ghost" data-act="logout">로그아웃</button>
       ${S.me.role !== 'admin' ? `<button class="btn red" data-act="leave">이 팀에서 나가기</button>` : ''}`}
       ${t.owner === S.user.id ? `<button class="btn red" data-act="delTeam">팀 삭제</button>` : ''}</div>
-    <p class="muted center" style="font-size:12px">팀라커 TEAM LOCKER</p>`;
+    <p class="muted center" style="font-size:12px">매치라커 MATCH LOCKER</p>`;
 }
 function kidCard() {
   if (!S.me || S.me.role !== 'parent' || !S.me.player_id) return '';
@@ -1109,7 +1109,7 @@ ACT.resetCode = async () => {
 };
 ACT.shareCode = async () => {
   const t = S.teams[S.team];
-  const msg = `[팀라커] ${t.name} 팀에 초대합니다!\n\n1) 아래 주소를 눌러 카카오로 시작하기\n${location.origin}\n2) [초대 코드로 가입하기] → 코드 ${t.code} 입력\n\n경기 영상과 일지를 팀라커에서 함께 봐요 ⚽`;
+  const msg = `[매치라커] ${t.name} 팀에 초대합니다!\n\n1) 아래 주소를 눌러 카카오로 시작하기\n${location.origin}\n2) [초대 코드로 가입하기] → 코드 ${t.code} 입력\n\n경기 영상과 일지를 매치라커에서 함께 봐요 ⚽`;
   try { await navigator.clipboard.writeText(msg); toast('복사했어요. 단톡방에 붙여 넣어 주세요'); }
   catch { prompt('아래 내용을 복사해 주세요', msg); }
 };
@@ -1136,4 +1136,4 @@ document.addEventListener('click', e => {
   e.preventDefault();
   Promise.resolve(ACT[el.dataset.act](el)).catch(err => console.error(err));
 });
-boot().catch(e => { console.error(e); $app().innerHTML = `<div class="hero"><img src="/logo.svg" alt=""><h1>팀라커</h1><p>연결이 원활하지 않아요.<br>잠시 후 다시 열어 주세요.</p><button class="btn" style="max-width:240px;margin:16px auto" onclick="location.reload()">다시 시도</button></div>`; });
+boot().catch(e => { console.error(e); $app().innerHTML = `<div class="hero"><img src="/logo.svg" alt=""><h1>매치라커</h1><p>연결이 원활하지 않아요.<br>잠시 후 다시 열어 주세요.</p><button class="btn" style="max-width:240px;margin:16px auto" onclick="location.reload()">다시 시도</button></div>`; });
