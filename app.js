@@ -179,7 +179,7 @@ function startCards() {
     ${mine.some(m => m.status === 'rejected') ? `<p class="muted" style="margin:8px 0 0">거절된 신청은 내용을 고쳐서 [초대 코드로 가입하기]로 다시 신청할 수 있어요.</p>` : ''}</div>`;
   // 지도자 신청 현황
   const c = S.creq;
-  if (c && c.status === 'pending') h += `<div class="card"><h3>새 팀 만들기 신청 ⏳</h3><p class="muted" style="margin:0">「${esc(c.team_name)}」 신청을 검토하고 있어요. 승인되면 팀을 만들 수 있어요.</p><button class="btn ghost" data-act="reload">새로고침</button></div>`;
+  if (c && c.status === 'pending') h += `<div class="card"><h3>새 팀 만들기 신청 ⏳</h3><p class="muted" style="margin:0">「${esc(c.team_name)}」 신청을 검토하고 있어요. 승인까지 2~3일 정도 걸려요. 승인되면 팀을 만들 수 있어요.</p><button class="btn ghost" data-act="reload">새로고침</button></div>`;
   if (c && c.status === 'rejected') h += `<div class="card" style="border:1.5px solid var(--red)"><h3>새 팀 만들기 신청이 거절되었어요</h3>
     ${c.reason ? `<p style="margin:0 0 4px">사유: ${esc(c.reason)}</p>` : ''}<p class="muted" style="margin:0">내용을 고쳐서 다시 신청할 수 있어요.</p>
     <button class="btn" data-act="goReq">다시 신청하기</button></div>`;
@@ -204,23 +204,32 @@ ACT.dropJoin = async (el) => { await q(sb.from('members').delete().eq('id', el.d
 // 지도자 신청
 ACT.goReq = () => {
   const c = S.creq || {};
+  if (S.reqRole === undefined) S.reqRole = c.coach_role || '';
   $app().innerHTML = `<div class="wrap" style="padding-top:24px">
     <button class="back" data-act="home">← 뒤로</button>
     <h2>새 팀 만들기 신청</h2>
     <div class="card">
-      <p class="muted" style="margin-top:0">팀라커 운영자가 확인 후 승인하면 팀을 만들 수 있어요.</p>
-      <div class="k">지도자 이름</div><input type="text" id="rname" maxlength="30" value="${esc(c.name || nick())}" placeholder="예) 김민수 감독">
-      <div class="k">팀(클럽) 이름</div><input type="text" id="rteam" maxlength="40" value="${esc(c.team_name || '')}" placeholder="예) 청라 FC">
+      <p class="muted" style="margin-top:0">팀라커 운영자가 확인 후 승인하면 팀을 만들 수 있어요.<br><b style="color:var(--lime)">승인은 신청 후 2~3일 정도 걸려요.</b></p>
+      <div class="k">팀(클럽) 이름 *</div><input type="text" id="rteam" maxlength="40" value="${esc(c.team_name || '')}" placeholder="예) 청라 FC">
+      <div class="k">직책 *</div><div class="chips">${['감독', '코치'].map(r => `<button class="chip ${S.reqRole === r ? 'on' : ''}" data-act="reqRole" data-v="${r}">${r}</button>`).join('')}</div>
+      <div class="k">이름 *</div><input type="text" id="rname" maxlength="30" value="${esc(c.name || nick())}" placeholder="예) 김민수">
+      <div class="k">연락처 *</div><input type="tel" id="rphone" maxlength="13" inputmode="tel" value="${esc(fmtPhone(c.phone || ''))}" placeholder="예) 010-1234-5678">
+      <p class="muted" style="font-size:12px;margin:4px 0 0">연락처는 운영자만 봐요. 확인이 필요할 때 연락드려요.</p>
       <div class="k">지역 (선택)</div><input type="text" id="rregion" maxlength="40" value="${esc(c.region || '')}" placeholder="예) 인천 서구">
       <div class="k">하고 싶은 말 (선택)</div><textarea id="rnote" maxlength="500" placeholder="예) U10·U12 두 반, 선수 40명 정도예요">${esc(c.note || '')}</textarea>
       <button class="btn" data-act="sendReq">신청하기</button>
     </div></div>`;
 };
+const fmtPhone = p => { const d = String(p).replace(/\D/g, ''); return d.length === 11 ? d.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : d.length === 10 ? d.replace(/(\d{2,3})(\d{3,4})(\d{4})/, '$1-$2-$3') : p; };
+ACT.reqRole = (el) => { const keep = ['rteam', 'rname', 'rphone', 'rregion', 'rnote'].map(i => [i, val(i)]); S.reqRole = el.dataset.v; ACT.goReq(); keep.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; }); };
 ACT.sendReq = async (el) => {
-  const n = val('rname'), t = val('rteam');
-  if (!n || !t) return toast('이름과 팀 이름을 넣어 주세요');
+  const n = val('rname'), t = val('rteam'), ph = val('rphone').replace(/\D/g, '');
+  if (!t) return toast('팀(클럽) 이름을 넣어 주세요');
+  if (!S.reqRole) return toast('감독인지 코치인지 골라 주세요');
+  if (!n) return toast('이름을 넣어 주세요');
+  if (!/^0\d{8,10}$/.test(ph)) return toast('연락처를 정확히 넣어 주세요 (예: 010-1234-5678)');
   el.disabled = true;
-  try { await q(sb.rpc('request_coach', { p_name: n, p_team: t, p_region: val('rregion'), p_note: val('rnote') })); await loadMine(); route(); toast('신청했어요. 승인되면 팀을 만들 수 있어요'); }
+  try { await q(sb.rpc('request_coach', { p_name: n, p_team: t, p_role: S.reqRole, p_phone: ph, p_region: val('rregion'), p_note: val('rnote') })); S.reqRole = undefined; await loadMine(); route(); toast('신청했어요. 승인까지 2~3일 정도 걸려요'); }
   catch { el.disabled = false; }
 };
 ACT.goCreate = () => { S.newTeam = { name: (S.creq && S.creq.team_name) || '', my: (S.creq && S.creq.name) || nick(), logo: null, divs: [] }; viewCreate(); };
@@ -336,7 +345,8 @@ function viewPlatform() {
   const { reqs, teams } = S.pf;
   const pend = reqs.filter(r => r.status === 'pending'), done = reqs.filter(r => r.status !== 'pending');
   const card = r => `<div class="it" style="align-items:flex-start"><div style="flex:1;min-width:0">
-      <b>${esc(r.team_name)}</b> <span class="muted">· ${esc(r.name)}${r.region ? ' · ' + esc(r.region) : ''}</span>
+      <b>${esc(r.team_name)}</b> <span class="muted">· ${r.coach_role ? esc(r.coach_role) + ' ' : ''}${esc(r.name)}${r.region ? ' · ' + esc(r.region) : ''}</span>
+      ${r.phone ? `<div style="font-size:14px;margin-top:3px">📞 <a href="tel:${esc(r.phone)}" style="color:var(--lime)">${esc(fmtPhone(r.phone))}</a></div>` : ''}
       ${r.note ? `<div style="font-size:14px;margin-top:4px;white-space:pre-wrap">${esc(r.note)}</div>` : ''}
       <div class="muted" style="font-size:12px;margin-top:3px">${fmtDT(r.created_at)}${r.status === 'rejected' && r.reason ? ' · 거절 사유: ' + esc(r.reason) : ''}</div></div>
       ${r.status === 'pending' ? `<div style="display:flex;flex-direction:column;gap:6px"><button class="sm lime" data-act="pfOk" data-id="${r.id}">승인</button><button class="sm red" data-act="pfNo" data-id="${r.id}">거절</button></div>`
