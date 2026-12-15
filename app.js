@@ -48,6 +48,7 @@ function ytId(u) {
     return id && /^[\w-]{6,20}$/.test(id) ? id : null;
   } catch { return null; }
 }
+const pickUrl = t => { t = String(t || '').trim(); const m = t.match(/https?:\/\/[^\s<>"']+/); return m ? m[0] : t; };
 const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:'; } catch { return false; } };
 const siteName = u => { try { const h = new URL(u).hostname.replace(/^www\./, ''); return /youtu/.test(h) ? '유튜브' : /veo\.co/.test(h) ? 'Veo' : /naver/.test(h) ? '네이버' : /drive\.google/.test(h) ? '구글 드라이브' : /kakao/.test(h) ? '카카오' : /dreamcam|drcam/.test(h) ? '드림캠' : /vimeo/.test(h) ? 'Vimeo' : h; } catch { return '링크'; } };
 const thumbOf = m => { const v = (m.videos || []).map(x => ytId(x.url)).find(Boolean); return v ? `https://i.ytimg.com/vi/${v}/hqdefault.jpg` : ''; };
@@ -1002,7 +1003,7 @@ function viewMatchForm() {
     <button class="btn" data-act="saveMatch">${S.view.id ? '저장' : '올리기'}</button>`;
 }
 function keepForm() {
-  S.form.videos = S.form.videos.map((v, i) => ({ url: val('vu' + i), label: val('vl' + i) }));
+  S.form.videos = S.form.videos.map((v, i) => ({ url: pickUrl(val('vu' + i)), label: val('vl' + i) }));
   const n = id => val(id) === '' ? null : +val(id);
   S.formInit = Object.assign({}, S.formInit || {}, { day: val('fday'), opponent: val('fopp'), memo: val('fmemo'),
     our_score: document.getElementById('fus') ? n('fus') : (S.formInit || {}).our_score, their_score: document.getElementById('fthem') ? n('fthem') : (S.formInit || {}).their_score });
