@@ -1065,7 +1065,9 @@ function viewTeamInner() {
       ${isStaff() && m.user_id !== S.user.id && (m.role !== 'admin' || isAdmin()) ? `<button class="sm" style="flex:0 0 auto" data-act="editMem" data-id="${m.id}">관리</button>` : ''}</div>`;
   const editing = S.memEdit && S.members.find(m => m.id === S.memEdit);
   const byDiv = DIVS().length ? DIVS().map(d => ['선수 · ' + d, players.filter(p => p.division === d)]).concat([['선수 · 반 미정', players.filter(p => !p.division || !DIVS().includes(p.division))]]) : [['선수', players]];
-  const groups = [['코칭스태프', ap.filter(m => m.role === 'admin' || m.role === 'coach')]].concat(byDiv, [['보호자', ap.filter(m => m.role === 'parent')]]);
+  const parents = ap.filter(m => m.role === 'parent'), pdiv = m => memberById(m.player_id)?.division || m.division;
+  const byDivP = DIVS().length ? DIVS().map(d => ['보호자 · ' + d, parents.filter(m => pdiv(m) === d)]).concat([['보호자 · 반 미정', parents.filter(m => !DIVS().includes(pdiv(m)))]]) : [['보호자', parents]];
+  const groups = [['코칭스태프', ap.filter(m => m.role === 'admin' || m.role === 'coach')]].concat(byDiv, byDivP);
   return `<h2>팀</h2>
     ${kidCard()}
     ${isStaff() ? `<div class="card center"><h3>초대 코드</h3><div class="code">${esc(t.code)}</div>
