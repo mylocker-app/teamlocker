@@ -607,6 +607,21 @@ function installGuide() {
   document.body.appendChild(ov);
 }
 ACT.instClose = () => document.querySelectorAll('.ov').forEach(o => o.remove());
+// 바로 설치 링크(?install)로 들어오면 설치 창을 바로 띄움
+function installSheet() {
+  if (isStandalone()) return;
+  if (!BIP || inKakao()) return installGuide();
+  const ov = document.createElement('div');
+  ov.className = 'ov';
+  ov.innerHTML = `<div class="sh center"><img src="/logo.svg" alt="" style="width:56px;height:76px"><h3 style="margin:10px 0 6px;font-size:20px;font-weight:900">매치라커 앱 설치</h3><p class="muted" style="margin:0 0 4px">버튼 한 번이면 홈 화면에 매치라커 아이콘이 생겨요.</p><button class="btn" data-act="installNow">지금 설치하기</button><button class="btn ghost" style="border:0;color:var(--mute)" data-act="instClose">나중에</button></div>`;
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  document.body.appendChild(ov);
+}
+ACT.installNow = async () => { ACT.instClose(); await ACT.install(); };
+if (/[?&]install\b/.test(location.search)) {
+  history.replaceState(null, '', location.pathname);
+  let n = 0; const t = setInterval(() => { if (BIP || isIOS() || inKakao() || ++n > 15) { clearInterval(t); installSheet(); } }, 200);
+}
 function pushSupport() {
   if (inKakao()) return 'kakao';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return isIOS() && !isStandalone() ? 'ios-install' : 'no';
