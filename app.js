@@ -377,7 +377,7 @@ function viewPfTeam() {
   const { t, matches, mid, div } = S.pfv;
   const ro = '<span class="tag" style="margin-left:6px">보기 전용</span>';
   const pname = id => { const p = (S.pfv.members || []).find(x => x.id === id); return p ? (p.number != null ? p.number + '번 ' : '') + p.name : '선수'; };
-  const cmt = c => `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="pfSeek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
+  const cmt = c => `<div class="cmt">${false ? `<button class="tm" data-act="pfSeek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
           <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`;
   if (mid && S.pfv.jid) {
     const j = S.pfv.journals.find(x => x.id === S.pfv.jid) || {}; const b = j.body || {};
@@ -797,8 +797,8 @@ function viewMatch() {
   const cm = S.cmid === m.id ? (S.comments || []) : [];
   const vc = cm.filter(c => !c.journal_id);
   const vComments = F('comments') ? `<div class="card"><h3>영상 코멘트 <span class="muted" style="font-weight:400">${vc.length}</span></h3>
-      ${vc.map(c => cmtHtml(c)).join('') || '<p class="muted" style="margin:0">장면에 대한 의견을 남겨 보세요. 시간(분:초)을 적으면 누르면 그 장면으로 가요.</p>'}
-      <div class="row" style="margin-top:12px"><input type="text" id="ctime" placeholder="분:초" maxlength="6" style="flex:0 0 84px;text-align:center"><input type="text" id="cbody" maxlength="1000" placeholder="코멘트 남기기"></div>
+      ${vc.map(c => cmtHtml(c)).join('') || '<p class="muted" style="margin:0">영상을 보고 의견을 남겨 보세요.</p>'}
+      <div class="row" style="margin-top:12px"><input type="text" id="cbody" maxlength="1000" placeholder="코멘트 남기기"></div>
       <button class="btn" data-act="addCmt" data-m="${m.id}">남기기</button></div>` : '';
   return `<button class="back" data-act="back">← 목록</button>
     ${playerBox(m)}
@@ -811,15 +811,14 @@ function viewMatch() {
 }
 function cmtHtml(c) {
   const mine = c.author === S.user.id;
-  return `<div class="cmt">${c.t_sec != null ? `<button class="tm" data-act="seek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
+  return `<div class="cmt">${false ? `<button class="tm" data-act="seek" data-t="${c.t_sec}">${mmss(c.t_sec)}</button>` : ''}<b>${esc(c.author_name)}</b> <span class="muted" style="font-size:12px">${fmtDT(c.created_at)}</span>
     ${mine || isStaff() ? `<button class="sm" style="float:right;padding:2px 8px;font-size:12px;border:0;color:var(--mute)" data-act="delCmt" data-id="${c.id}">지우기</button>` : ''}
     <div style="white-space:pre-wrap;margin-top:3px">${esc(c.body)}</div></div>`;
 }
 const parseTime = s => { if (!s) return null; const m = s.match(/^(\d{1,3})(?::(\d{1,2}))?$/); if (!m) return undefined; const sec = m[2] != null ? (+m[1]) * 60 + (+m[2]) : (+m[1]) * 60; return sec <= 36000 ? sec : undefined; };
 ACT.addCmt = async (el) => {
-  const body = val('cbody'); const t = parseTime(val('ctime'));
+  const body = val('cbody'); const t = null;
   if (!body) return toast('코멘트를 적어 주세요');
-  if (t === undefined) return toast('시간은 12:30 처럼 분:초로 적어 주세요');
   el.disabled = true;
   try {
     await q(sb.from('comments').insert({ team_id: S.team, match_id: el.dataset.m, author: S.user.id, author_name: S.me.name, body, t_sec: t }));
