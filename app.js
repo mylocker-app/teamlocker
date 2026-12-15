@@ -28,7 +28,8 @@ const F = k => ((S.teams[S.team] || {}).features || {})[k] !== false;
 // 내가 일지를 쓰는 선수(선수 본인 또는 보호자의 자녀)
 const myPlayerId = () => !S.me ? null : S.me.role === 'player' ? S.me.id : S.me.role === 'parent' ? S.me.player_id : null;
 const memberById = id => S.members.find(m => m.id === id);
-const DIVS = () => ((S.teams[S.team] || {}).divisions || []);
+const sortDivs = a => [...(a || [])].sort((x, y) => { const n = v => { const m = String(v).match(/\d+/); return m ? +m[0] : 999; }; return n(x) - n(y); });
+const DIVS = () => sortDivs((S.teams[S.team] || {}).divisions);
 // 내 연령반 (선수 본인 또는 보호자의 자녀 기준)
 const myDiv = () => { if (!S.me || isStaff()) return null; const p = memberById(myPlayerId()); return (p && p.division) || S.me.division || null; };
 const seeMatch = m => !m.division || !myDiv() || m.division === myDiv();
@@ -294,7 +295,7 @@ function viewJoin() {
     <div class="card">
       <div class="k" style="margin-top:0">나는</div>
       <div class="chips">${roles.map(x => `<button class="chip ${r === x ? 'on' : ''}" data-act="jRole" data-v="${x}">${ROLE[x]}</button>`).join('')}</div>
-      ${needDiv ? `<div class="k">${r === 'parent' ? '자녀의 ' : ''}연령반</div><div class="chips">${t.divisions.map(d => `<button class="chip ${f.div === d ? 'on' : ''}" data-act="jDiv" data-v="${esc(d)}">${esc(d)}</button>`).join('')}</div>` : ''}
+      ${needDiv ? `<div class="k">${r === 'parent' ? '자녀의 ' : ''}연령반</div><div class="chips">${sortDivs(t.divisions).map(d => `<button class="chip ${f.div === d ? 'on' : ''}" data-act="jDiv" data-v="${esc(d)}">${esc(d)}</button>`).join('')}</div>` : ''}
       <div class="k">${r === 'parent' ? '보호자 이름 (예: 김민준 엄마)' : '이름'}</div>
       <input type="text" id="jname" maxlength="30" value="${esc(f.name ?? (r === 'parent' ? '' : nick()))}">
       ${r === 'player' ? `<div class="k">등번호 (없으면 비워 두세요)</div><input type="number" id="jnum" min="0" max="999" inputmode="numeric" value="${esc(f.num ?? '')}">` : ''}
@@ -332,7 +333,7 @@ ACT.joinTeam = async (el) => {
   el.disabled = true;
   try {
     const id = await q(sb.rpc('join_team', { p_code: f.code, p_role: r, p_name: name, p_number: num, p_child: child, p_division: needDiv ? f.div : null }));
-    ls.set('tl_team', id);
+    ls.set('tl_team', id); sendPush('join', id);
     await loadMine(); route(); toast('가입 신청을 보냈어요');
   } catch { el.disabled = false; }
 };
@@ -417,7 +418,7 @@ function viewPfTeam() {
     </div>`;
     return;
   }
-  const divs = [...new Set(matches.map(m => m.division).filter(Boolean))];
+  const divs = sortDivs([...new Set(matches.map(m => m.division).filter(Boolean))]);
   const list = matches.filter(m => div === 'all' || m.division === div);
   let lastMon = '', rows = '';
   list.forEach(m => {
@@ -567,7 +568,8 @@ function deepLink() {
   const p = new URLSearchParams(location.search), go = p.get('go'), id = p.get('id');
   if (!go) return;
   history.replaceState(null, '', '/');
-  if (go === 'notice') { S.tab = 'notice'; S.view = null; S.ntOpen = id; }
+  if (go === 'team') { S.tab = 'team'; S.view = null; }
+  else if (go === 'notice') { S.tab = 'notice'; S.view = null; S.ntOpen = id; }
   else if (go === 'match' && S.matches.some(m => m.id === id)) { S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; loadComments(id); }
 }
 navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => {
