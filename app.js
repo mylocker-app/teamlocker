@@ -142,7 +142,7 @@ function viewLogin() {
   <p>우리 팀 경기 영상을 한곳에.<br>보고, 돌아보고, 함께 성장해요.</p></div>
   <div class="wrap">
     <button class="btn kakao" data-act="kakao">카카오로 시작하기</button>
-    <button class="btn ghost" data-act="kidStart">아이 폰 연결하기 (코드 6자리)</button>
+    <button class="btn ghost" data-act="kidStart">선수 폰 연결하기 (코드 6자리)</button>
     <p class="muted center" style="margin-top:18px">감독·코치·보호자는 카카오로 시작해 주세요.<br>카카오가 없는 아이는 보호자에게 받은 코드로 연결해요.</p>
   </div>`;
 }
@@ -151,7 +151,7 @@ ACT.kakao = async () => { await q(sb.auth.signInWithOAuth({ provider: 'kakao', o
 ACT.kidStart = async (el) => { el.disabled = true; try { await q(sb.auth.signInAnonymously()); location.reload(); } catch { el.disabled = false; } };
 const isAnon = () => !!(S.user && S.user.is_anonymous);
 function viewKidCode() {
-  $app().innerHTML = `${instBtn()}<div class="hero" style="padding-top:40px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">아이 폰 연결</h1>
+  $app().innerHTML = `${instBtn()}<div class="hero" style="padding-top:40px"><img src="/logo.svg" alt="" style="width:64px;height:74px"><h1 style="font-size:24px">선수 폰 연결</h1>
   <p>보호자 화면 [팀 → 우리 아이]에서<br>받은 숫자 6자리를 넣어 주세요.</p></div>
   <div class="wrap"><div class="card">
     <input type="text" id="kcode" inputmode="numeric" maxlength="6" placeholder="000000" style="text-align:center;font-size:30px;letter-spacing:10px">
@@ -299,7 +299,7 @@ function viewJoin() {
       ${r === 'player' ? `<div class="k">등번호 (없으면 비워 두세요)</div><input type="number" id="jnum" min="0" max="999" inputmode="numeric" value="${esc(f.num ?? '')}">` : ''}
       ${r === 'parent' ? `<div class="k">자녀 이름</div><input type="text" id="jchild" maxlength="30" placeholder="예) 김민준" value="${esc(f.child || '')}">
         <div class="k">자녀 등번호 (없으면 비워 두세요)</div><input type="number" id="jnum" min="0" max="999" inputmode="numeric" value="${esc(f.num ?? '')}">
-        <p class="muted" style="margin:8px 0 0">자녀도 함께 등록돼요. 카카오가 없는 아이는 승인 후 [팀 → 우리 아이]에서 <b>아이 폰 연결 코드</b>를 받아 아이 폰에 넣으면 돼요.</p>` : ''}
+        <p class="muted" style="margin:8px 0 0">자녀도 함께 등록돼요. 카카오가 없는 아이는 승인 후 [팀 → 우리 아이]에서 <b>선수 폰 연결 코드</b>를 받아 선수 폰에 넣으면 돼요.</p>` : ''}
       ${r === 'coach' ? `<p class="muted" style="margin:10px 0 0">코치로 가입하면 이 팀 감독님이 승인해요.</p>` : ''}
       <button class="btn" data-act="joinTeam">가입 신청하기</button>
     </div></div>`;
@@ -1076,8 +1076,8 @@ function viewTeamInner() {
       ${[['journal', '선수 일지', '경기마다 선수가 일지를 쓰고 코치가 확인'], ['comments', '영상 코멘트', '영상 아래에 팀원 누구나 의견 남기기'], ['parents', '보호자 가입', '보호자도 가입해서 자녀 일지·영상 보기 (성인팀은 끄기)'], ['approve', '가입 승인', '끄면 코드만 있으면 바로 가입 (코치는 항상 승인)']]
         .map(([k, n, d]) => `<div class="sw"><div class="tx"><b>${n}</b><span>${d}</span></div><button class="tog ${F(k) ? 'on' : ''}" data-act="feat" data-v="${k}" aria-label="${n} ${F(k) ? '끄기' : '켜기'}"></button></div>`).join('')}
       <div class="k">팀 이름</div><div class="row"><input type="text" id="tname2" maxlength="40" value="${esc(t.name)}"><button class="sm" style="flex:0 0 auto" data-act="renameTeam">바꾸기</button></div></div>` : ''}
-    <div class="card"><h3>내 정보</h3><div class="muted">${ROLE[S.me.role]} · ${esc(S.me.name)}${isAnon() ? ' · 아이 폰' : ''}</div>
-      ${isAnon() ? `<p class="muted" style="margin:10px 0 0">이 폰은 보호자 코드로 연결된 아이 폰이에요.</p>` : `<button class="btn ghost" data-act="otherTeam">다른 팀 가입·만들기</button>
+    <div class="card"><h3>내 정보</h3><div class="muted">${ROLE[S.me.role]} · ${esc(S.me.name)}${isAnon() ? ' · 선수 폰' : ''}</div>
+      ${isAnon() ? `<p class="muted" style="margin:10px 0 0">이 폰은 보호자 코드로 연결된 선수 폰이에요.</p>` : `<button class="btn ghost" data-act="otherTeam">다른 팀 가입·만들기</button>
       <button class="btn ghost" data-act="logout">로그아웃</button>
       ${S.me.role !== 'admin' ? `<button class="btn red" data-act="leave">이 팀에서 나가기</button>` : ''}`}
       ${t.owner === S.user.id ? `<button class="btn red" data-act="delTeam">팀 삭제</button>` : ''}</div>
@@ -1089,11 +1089,11 @@ function kidCard() {
   const code = S.kidCode && S.kidCode.pid === k.id && S.kidCode.until > Date.now() ? S.kidCode : null;
   return `<div class="card" style="border:1.5px solid var(--lime)"><h3>우리 아이</h3>
     <div class="row"><div><b style="font-size:17px">${esc(k.name)}</b> ${divTag(k.division)}${k.number != null ? ` <span class="muted">${k.number}번</span>` : ''}
-      <div class="muted" style="font-size:13px;margin-top:2px">${k.user_id ? '아이 폰 연결됨 ✓' : '아이 폰 미연결 · 보호자 폰에서 일지를 대신 쓸 수 있어요'}</div></div></div>
-    ${!k.user_id ? (code ? `<div class="center" style="margin-top:12px"><div class="muted">아이 폰에서 [아이 폰 연결하기]를 누르고 이 숫자를 넣어 주세요</div>
+      <div class="muted" style="font-size:13px;margin-top:2px">${k.user_id ? '선수 폰 연결됨 ✓' : '선수 폰 미연결 · 보호자 폰에서 일지를 대신 쓸 수 있어요'}</div></div></div>
+    ${!k.user_id ? (code ? `<div class="center" style="margin-top:12px"><div class="muted">선수 폰에서 [선수 폰 연결하기]를 누르고 이 숫자를 넣어 주세요</div>
         <div class="code">${esc(code.code)}</div><div class="muted" style="font-size:12px">10분 동안만 쓸 수 있어요</div></div>`
-      : `<button class="btn" data-act="kidCode" data-id="${k.id}">아이 폰 연결 코드 만들기</button>`)
-      : `<button class="btn ghost" data-act="kidUnlink" data-id="${k.id}">아이 폰 연결 끊기 (폰 바꿀 때)</button>`}
+      : `<button class="btn" data-act="kidCode" data-id="${k.id}">선수 폰 연결 코드 만들기</button>`)
+      : `<button class="btn ghost" data-act="kidUnlink" data-id="${k.id}">선수 폰 연결 끊기 (폰 바꿀 때)</button>`}
   </div>`;
 }
 ACT.kidCode = async (el) => {
@@ -1102,7 +1102,7 @@ ACT.kidCode = async (el) => {
   catch { el.disabled = false; }
 };
 ACT.kidUnlink = async (el) => {
-  if (!confirm('아이 폰 연결을 끊을까요? 아이가 쓴 일지는 그대로 남아요. 새 폰은 코드로 다시 연결하면 돼요.')) return;
+  if (!confirm('선수 폰 연결을 끊을까요? 아이가 쓴 일지는 그대로 남아요. 새 폰은 코드로 다시 연결하면 돼요.')) return;
   await q(sb.rpc('unlink_child', { p_player: el.dataset.id })); await loadTeam(); toast('연결을 끊었어요');
 };
 function memEditor(m, players) {
@@ -1112,7 +1112,7 @@ function memEditor(m, players) {
     ${S.memRole === 'player' ? `<div class="k">등번호</div><input type="number" id="me_num" min="0" max="999" value="${m.number ?? ''}">` : ''}
     ${(S.memRole === 'player' || S.memRole === 'parent') && DIVS().length ? `<div class="k">연령반</div><select id="me_div"><option value="">미정</option>${DIVS().map(d => `<option value="${esc(d)}" ${m.division === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>` : ''}
     ${S.memRole === 'parent' ? `<div class="k">자녀 연결</div><select id="me_child"><option value="">선택 안 함</option>${players.map(p => `<option value="${p.id}" ${m.player_id === p.id ? 'selected' : ''}>${esc(p.name)}${p.number != null ? ' (' + p.number + ')' : ''}</option>`).join('')}</select>` : ''}
-    ${m.role === 'player' && !m.user_id ? `<div class="k">아이 폰 연결</div>${S.kidCode && S.kidCode.pid === m.id && S.kidCode.until > Date.now() ? `<div class="code" style="text-align:left">${esc(S.kidCode.code)}</div><div class="muted" style="font-size:12px">아이 폰에서 [아이 폰 연결하기] → 이 숫자 (10분)</div>` : `<button class="sm" data-act="kidCode" data-id="${m.id}">연결 코드 만들기</button>`}` : ''}
+    ${m.role === 'player' && !m.user_id ? `<div class="k">선수 폰 연결</div>${S.kidCode && S.kidCode.pid === m.id && S.kidCode.until > Date.now() ? `<div class="code" style="text-align:left">${esc(S.kidCode.code)}</div><div class="muted" style="font-size:12px">선수 폰에서 [선수 폰 연결하기] → 이 숫자 (10분)</div>` : `<button class="sm" data-act="kidCode" data-id="${m.id}">연결 코드 만들기</button>`}` : ''}
     <div class="row" style="margin-top:12px"><button class="sm lime" data-act="saveMem">저장</button><button class="sm" data-act="closeMem">닫기</button><button class="sm red" data-act="kick" data-id="${m.id}">팀에서 내보내기</button></div></div>`;
 }
 ACT.editMem = (el) => { const m = S.members.find(x => x.id === el.dataset.id); S.memEdit = m.id; S.memRole = m.role; render(); window.scrollTo(0, 0); };
