@@ -435,6 +435,7 @@ function viewPfTeam() {
     <button class="back" data-act="goPlatform">← 운영자 메뉴</button>
     <div class="row" style="margin-bottom:6px;justify-content:flex-start;gap:10px">${teamImg(t, 40)}<h2 style="margin:0;flex:1">${esc(t.name)}</h2></div>
     <p class="muted" style="margin:0 0 12px">운영자 보기 전용 · 영상 ${matches.length}개 · 영상을 누르면 코멘트·선수 일지도 보여요</p>
+    ${(S.mems || []).some(x => x.team_id === t.id && x.status === 'approved') ? `<button class="btn" style="margin:0 0 14px" data-act="pfMyTeam" data-id="${t.id}">내 팀 화면으로 가기 (달력·일지 확인·가입 승인)</button>` : ''}
     ${divs.length ? `<div class="chips" style="margin-bottom:10px">${[['all', '모든 반']].concat(divs.map(d => [d, d])).map(([k, nm]) => `<button class="chip ${div === k ? 'on' : ''}" data-act="pfDiv" data-v="${esc(k)}">${esc(nm)}</button>`).join('')}</div>` : ''}
     ${rows || '<div class="card center" style="padding:30px 16px"><div style="font-size:36px">🎬</div><p class="muted">아직 올린 영상이 없어요</p></div>'}
   </div>`;
@@ -485,6 +486,11 @@ function render() {
   <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}${k === 'notice' && ntNew && S.tab !== 'notice' ? `<span class="dot">${ntNew}</span>` : ''}</button>`).join('')}</div></nav>`;
 }
 ACT.tab = (el) => { if (el.dataset.v === 'notice' && S.tab !== 'notice') S.ntSeenBefore = null; S.tab = el.dataset.v; S.view = null; render(); window.scrollTo(0, 0); };
+ACT.pfMyTeam = (el) => {
+  const mm = (S.mems || []).find(x => x.team_id === el.dataset.id && x.status === 'approved'); if (!mm) return;
+  ls.set('tl_team', mm.team_id); S.me = mm; S.team = mm.team_id; S.view = null; S.tab = 'match'; S.pfv = null;
+  loadTeam(); window.scrollTo(0, 0);
+};
 ACT.switchTeam = () => {
   const ok = S.mems.filter(m => m.status === 'approved');
   const i = ok.findIndex(m => m.team_id === S.team);
