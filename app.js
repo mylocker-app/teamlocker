@@ -994,7 +994,7 @@ function viewMatchForm() {
     </div>
     <div class="card"><h3>영상 주소</h3><p class="muted" style="margin:-4px 0 6px">유튜브(일부 공개 추천)·Veo·드라이브 등 주소를 붙여 넣어 주세요. 전반/후반처럼 여러 개도 돼요.</p>
       ${f.videos.map((v, i) => `<div style="border-top:${i ? '1px solid var(--line)' : '0'};padding-top:${i ? '12px' : '0'};margin-top:${i ? '12px' : '0'}">
-        <div class="row"><input type="text" id="vl${i}" maxlength="20" value="${esc(v.label)}" placeholder="${['전반', '후반', '하이라이트'][i] || '영상 ' + (i + 1)}" style="flex:0 0 110px">
+        <div class="row"><input type="text" id="vl${i}" maxlength="20" value="${esc(v.label)}" placeholder="${['전반', '후반'][i] || '영상 ' + (i + 1)}" style="flex:0 0 110px">
         ${f.videos.length > 1 ? `<button class="sm red" style="flex:0 0 auto" data-act="fDelV" data-v="${i}">빼기</button>` : ''}</div>
         <input type="url" id="vu${i}" value="${esc(v.url)}" placeholder="https://youtu.be/..." style="margin-top:8px" inputmode="url"></div>`).join('')}
       ${f.videos.length < 8 ? `<button class="btn ghost" data-act="fAddV">＋ 영상 하나 더</button>` : ''}
