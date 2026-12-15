@@ -1202,9 +1202,9 @@ function autoFill(text) {
   const clean = x => x.replace(/^(?:저와\s*함께|Watch|Join me (?:to )?watch(?:ing)?)\s*/i, '').trim();
   const norm = x => x.replace(/\s|fc|f\.c\.|축구클럽|클럽|유소년/gi, '').toLowerCase();
   const a = clean(m[1]), b = clean(m[2]), me = norm(S.teams[S.team]?.name || '');
-  if (!me) return;
-  const mine = x => { const n = norm(x); return n && (n.includes(me) || me.includes(n)); };
-  const opp = mine(a) && !mine(b) ? b : mine(b) && !mine(a) ? a : '';
+  const mine = x => { const n = norm(x); return !!(me && n && (n.includes(me) || me.includes(n))); };
+  // 팀 이름으로 못 찾으면(예: 앱엔 'Wellness FC', Veo엔 '청라웰리스FC') Veo 공유 글은 우리 팀이 앞이라 뒤쪽을 상대팀으로
+  const opp = mine(a) && !mine(b) ? b : mine(b) && !mine(a) ? a : !mine(a) && !mine(b) ? b : '';
   if (opp) fopp.value = opp.slice(0, 40);
   const u = (m[1] + ' ' + m[2]).match(/U-?(\d{1,2})\b/i), nums = x => (x.match(/\d{1,2}/g) || []).map(Number), un = u && +u[1], pair = un % 2 ? un + 1 : un - 1,
     hit = u && (DIVS().find(x => nums(x).includes(un)) || DIVS().find(x => nums(x).includes(pair)));
