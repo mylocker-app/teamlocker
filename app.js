@@ -1196,7 +1196,8 @@ function autoFill(text) {
   const mine = x => { const n = norm(x); return n && (n.includes(me) || me.includes(n)); };
   const opp = mine(a) && !mine(b) ? b : mine(b) && !mine(a) ? a : '';
   if (opp) fopp.value = opp.slice(0, 40);
-  const u = (m[1] + ' ' + m[2]).match(/U-?(\d{1,2})\b/i), hit = u && DIVS().find(x => x.replace(/[\s-]/g, '').toUpperCase() === 'U' + u[1]);
+  const u = (m[1] + ' ' + m[2]).match(/U-?(\d{1,2})\b/i), nums = x => (x.match(/\d{1,2}/g) || []).map(Number), un = u && +u[1], pair = un % 2 ? un + 1 : un - 1,
+    hit = u && (DIVS().find(x => nums(x).includes(un)) || DIVS().find(x => nums(x).includes(pair)));
   if (hit && !S.form.div) { keepForm(); S.form.div = hit; render(); }
 }
 document.addEventListener('input', e => { if (/^vu\d+$/.test(e.target.id || '')) autoFill(e.target.value); });
