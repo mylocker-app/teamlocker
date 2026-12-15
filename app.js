@@ -60,6 +60,37 @@ const okLogo = u => typeof u === 'string' && /^data:image\/(png|jpeg|webp);base6
 const teamImg = (t, size = 28) => t && okLogo(t.logo)
   ? `<img src="${t.logo}" alt="" style="flex:0 0 auto;width:${size}px;height:${size}px;border-radius:${Math.round(size * .22)}px;object-fit:cover;background:#fff">`
   : `<img src="/logo.svg" alt="" style="flex:0 0 auto;width:${Math.round(size * .88)}px;height:${size}px">`;
+// 로고를 칸에 맞게: 바깥 여백(같은 색 테두리)을 잘라내고, 남는 칸은 로고 바탕색으로 채워 정사각형 256px로
+function fitLogo(im) {
+  const M = 512, k0 = Math.min(1, M / Math.max(im.width, im.height));
+  const W = Math.max(1, Math.round(im.width * k0)), H = Math.max(1, Math.round(im.height * k0));
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  const tg = t.getContext('2d'); tg.drawImage(im, 0, 0, W, H);
+  let D; try { D = tg.getImageData(0, 0, W, H).data; } catch { D = null; }
+  const px = (x, y) => { const i = (y * W + x) * 4; return D[i + 3] < 128 ? [255, 255, 255] : [D[i], D[i + 1], D[i + 2]]; };
+  const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > 60;
+  let r = { x0: 0, y0: 0, x1: W - 1, y1: H - 1 }, fill = [255, 255, 255], trimmed = false;
+  for (let pass = 0; D && pass < 3; pass++) {
+    const ix = Math.max(2, Math.round((r.x1 - r.x0) * .03)), iy = Math.max(2, Math.round((r.y1 - r.y0) * .03)); // 둥근 모서리 피해서 살짝 안쪽
+    const cs = [px(r.x0 + ix, r.y0 + iy), px(r.x1 - ix, r.y0 + iy), px(r.x0 + ix, r.y1 - iy), px(r.x1 - ix, r.y1 - iy)];
+    if (cs.some(c => far(c, cs[0]))) break; // 모서리 색이 제각각이면(사진 등) 그만
+    const bg = cs[0]; let x0 = r.x1, y0 = r.y1, x1 = r.x0, y1 = r.y0;
+    for (let y = r.y0 + iy; y <= r.y1 - iy; y++) for (let x = r.x0 + ix; x <= r.x1 - ix; x++) // 가장자리 흐린 선은 빼고 봄
+      if (far(px(x, y), bg)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < x0) break; // 전부 한 색
+    if (x0 <= r.x0 + ix) x0 = r.x0; if (x1 >= r.x1 - ix) x1 = r.x1; if (y0 <= r.y0 + iy) y0 = r.y0; if (y1 >= r.y1 - iy) y1 = r.y1; // 끝까지 닿은 그림은 자르지 않음
+    const shrink = (r.x1 - r.x0) - (x1 - x0) + (r.y1 - r.y0) - (y1 - y0);
+    fill = bg; trimmed = true;
+    if (shrink < 4) break;
+    r = { x0, y0, x1, y1 };
+  }
+  const bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1, side = trimmed ? Math.max(bw, bh) * 1.12 : Math.min(bw, bh); // 사진은 가운데를 꽉 채워 자름
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'); g.fillStyle = `rgb(${fill.join(',')})`; g.fillRect(0, 0, N, N);
+  const k = N / side, w = bw * k, h = bh * k; g.imageSmoothingQuality = 'high';
+  g.drawImage(t, r.x0, r.y0, bw, bh, (N - w) / 2, (N - h) / 2, w, h);
+  return c;
+}
 // 사진을 골라 256px로 줄여서 글자(data URL)로 바꿈
 function pickLogo() {
   return new Promise(res => {
@@ -69,10 +100,7 @@ function pickLogo() {
       if (!/^image\//.test(f.type)) { toast('사진 파일을 골라 주세요'); return res(null); }
       const url = URL.createObjectURL(f); const im = new Image();
       im.onload = () => {
-        const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
-        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
-        const k = Math.min(N / im.width, N / im.height), w = im.width * k, h = im.height * k;
-        g.drawImage(im, (N - w) / 2, (N - h) / 2, w, h);
+        const c = fitLogo(im);
         URL.revokeObjectURL(url);
         let d = c.toDataURL('image/png');
         if (d.length > 150000) d = c.toDataURL('image/jpeg', .85);
