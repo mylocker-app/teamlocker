@@ -1180,6 +1180,24 @@ ACT.delTeam = async () => {
 };
 
 // ---------- 클릭 연결 ----------
+// 공유 글을 붙여 넣으면 상대팀·날짜 자동 채우기 (빈 칸일 때만)
+function autoFill(text) {
+  const t = String(text || '');
+  const fopp = document.getElementById('fopp'), fday = document.getElementById('fday');
+  const d = t.match(/matches\/(20\d{2})(\d{2})(\d{2})-/);
+  if (d && fday && (!fday.value || fday.value === today())) fday.value = `${d[1]}-${d[2]}-${d[3]}`;
+  if (!fopp || fopp.value.trim() || S.form?.kind !== 'match') return;
+  const m = t.match(/([^\n:.]+?)\s+(?:대|vs\.?|VS)\s+([^\n:.]+?)(?:의\s|\s*[:.\n]|\s*$)/);
+  if (!m) return;
+  const clean = x => x.replace(/^(?:저와\s*함께|Watch|Join me (?:to )?watch(?:ing)?)\s*/i, '').replace(/\s+U-?\d{1,2}\s*$/i, '').trim();
+  const norm = x => x.replace(/\s|fc|f\.c\.|축구클럽|클럽|유소년/gi, '').toLowerCase();
+  const a = clean(m[1]), b = clean(m[2]), me = norm(S.teams[S.team]?.name || '');
+  if (!me) return;
+  const mine = x => { const n = norm(x); return n && (n.includes(me) || me.includes(n)); };
+  const opp = mine(a) && !mine(b) ? b : mine(b) && !mine(a) ? a : '';
+  if (opp) fopp.value = opp.slice(0, 40);
+}
+document.addEventListener('input', e => { if (/^vu\d+$/.test(e.target.id || '')) autoFill(e.target.value); });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || !ACT[el.dataset.act]) return;
