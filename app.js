@@ -16,9 +16,13 @@ const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v === n
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const val = id => (document.getElementById(id)?.value || '').trim();
 function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+// 인터넷이 끊겼을 때 생기는 오류인지
+const netErr = e => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(String((e && (e.message || e.details)) || e || ''));
+window.addEventListener('unhandledrejection', e => { if (netErr(e.reason)) { e.preventDefault(); toast('인터넷 연결을 확인해 주세요'); } });
+window.addEventListener('offline', () => toast('인터넷이 끊겼어요. 연결되면 다시 해 주세요'));
 async function q(p) {
   const { data, error } = await p;
-  if (error) { console.error(error); toast(/[가-힣]/.test(error.message || '') ? error.message : '처리하지 못했어요. 다시 해 주세요.'); throw error; }
+  if (error) { console.error(error); toast(netErr(error) ? '인터넷 연결을 확인해 주세요' : /[가-힣]/.test(error.message || '') ? error.message : '처리하지 못했어요. 다시 해 주세요.'); throw error; }
   return data;
 }
 const ROLE = { admin: '관리자', coach: '코치', player: '선수', parent: '보호자' };
@@ -160,7 +164,7 @@ async function loadTeam() {
     q(sb.from('notices').select('*').eq('team_id', t).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(100))]);
   S.matches = ms; S.members = mem; S.journals = jr; S.notices = nt;
   S.me = mem.find(m => m.user_id === S.user.id) || S.me;
-  deepLink();
+  if (deepLink()) return;
   render();
   pushRefresh();
 }
@@ -593,12 +597,18 @@ ACT.ntDel = async (el) => {
 };
 // 알림에서 눌러 들어온 경우
 function deepLink() {
-  const p = new URLSearchParams(location.search), go = p.get('go'), id = p.get('id');
-  if (!go) return;
+  const p = new URLSearchParams(location.search), go = p.get('go'), id = p.get('id'), tid = p.get('t');
+  if (!go) return false;
+  // 알림이 다른 팀 것이면 그 팀으로 바꿔서 다시 불러옴 (주소는 그대로 두고)
+  if (tid && tid !== S.team) {
+    const mm = (S.mems || []).find(x => x.team_id === tid && x.status === 'approved');
+    if (mm) { ls.set('tl_team', tid); S.team = tid; S.me = mm; S.view = null; loadTeam(); return true; }
+  }
   history.replaceState(null, '', '/');
   if (go === 'team') { S.tab = 'team'; S.view = null; }
   else if (go === 'notice') { S.tab = 'notice'; S.view = null; S.ntOpen = id; }
   else if (go === 'match' && S.matches.some(m => m.id === id)) { S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; loadComments(id); }
+  return false;
 }
 navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => {
   if (e.data && e.data.type === 'open' && S.team) { history.replaceState(null, '', e.data.url); loadTeam(); }
@@ -1086,6 +1096,19 @@ function viewTeamInner() {
   const ap = S.members.filter(m => m.status === 'approved');
   const pend = S.members.filter(m => m.status === 'pending' && m.user_id);
   const order = { admin: 0, coach: 1, player: 2, parent: 3 };
+  // 승인 전 확인: 이미 같은 아이에 연결된 보호자 / 같은 이름 선수
+  const joinWarn = m => {
+    let w = '';
+    if (m.role === 'parent' && m.player_id) {
+      const others = S.members.filter(x => x.id !== m.id && x.role === 'parent' && x.status === 'approved' && x.player_id === m.player_id);
+      if (others.length) w = `이미 연결된 보호자: ${others.map(x => esc(x.name)).join(', ')} — 같은 아이가 맞는지 확인해 주세요`;
+    }
+    if (m.role === 'player') {
+      const same = S.members.filter(x => x.id !== m.id && x.role === 'player' && x.status === 'approved' && x.name.replace(/\s/g, '') === m.name.replace(/\s/g, ''));
+      if (same.length) w = `같은 이름 선수가 이미 있어요 (${same.map(x => (x.division || '반 미정') + (x.number != null ? ' ' + x.number + '번' : '')).join(', ')}) — 같은 아이인지 확인해 주세요`;
+    }
+    return w ? `<div style="color:#FFB020;font-size:13px;margin-top:4px">⚠ ${w}</div>` : '';
+  };
   ap.sort((a, b) => order[a.role] - order[b.role] || (a.number ?? 999) - (b.number ?? 999) || a.name.localeCompare(b.name));
   const players = ap.filter(m => m.role === 'player');
   const mrow = m => `<div class="it">${m.role === 'player' ? `<span class="no">${m.number ?? ''}</span>` : `<span class="tag ${m.role === 'admin' ? 'lime' : ''}" style="flex:0 0 auto">${ROLE[m.role]}</span>`}
@@ -1104,7 +1127,7 @@ function viewTeamInner() {
       <p class="muted" style="margin:4px 0 0">이 숫자와 앱 주소를 단톡방에 보내면 가입할 수 있어요.</p>
       <div class="row" style="margin-top:12px"><button class="sm lime" data-act="shareCode">초대 메시지 복사</button>${isAdmin() ? `<button class="sm" data-act="resetCode">코드 바꾸기</button>` : ''}</div></div>` : ''}
     ${isStaff() && pend.length ? `<div class="card"><h3>가입 요청 <span class="dot">${pend.length}</span></h3><div class="list">${pend.map(m => `<div class="it"><span class="tag">${ROLE[m.role]}</span><div style="flex:1;min-width:0"><b>${esc(m.name)}</b> ${divTag(m.division)}${m.number != null ? ` <span class="muted">${m.number}번</span>` : ''}
-        ${m.role === 'parent' ? `<div class="muted">${m.player_id ? '자녀: ' + esc(memberById(m.player_id)?.name || '') + (memberById(m.player_id)?.status === 'pending' ? ' (새로 등록 · 함께 승인돼요)' : '') : '자녀 연결 필요'}</div>` : ''}</div>
+        ${m.role === 'parent' ? `<div class="muted">${m.player_id ? '자녀: ' + esc(memberById(m.player_id)?.name || '') + (memberById(m.player_id)?.status === 'pending' ? ' (새로 등록 · 함께 승인돼요)' : '') : '자녀 연결 필요'}</div>` : ''}${joinWarn(m)}</div>
         <button class="sm lime" style="flex:0 0 auto" data-act="approve" data-id="${m.id}">승인</button><button class="sm red" style="flex:0 0 auto" data-act="reject" data-id="${m.id}">거절</button></div>`).join('')}</div></div>` : ''}
     ${editing ? memEditor(editing, players) : ''}
     ${groups.filter(g => g[1].length).map(([n, list]) => `<div class="card"><h3>${n} <span class="muted" style="font-weight:400">${list.length}</span></h3><div class="list">${list.map(mrow).join('')}</div></div>`).join('')}
