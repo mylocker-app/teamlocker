@@ -1189,13 +1189,15 @@ function autoFill(text) {
   if (!fopp || fopp.value.trim() || S.form?.kind !== 'match') return;
   const m = t.match(/([^\n:.]+?)\s+(?:대|vs\.?|VS)\s+([^\n:.]+?)(?:의\s|\s*[:.\n]|\s*$)/);
   if (!m) return;
-  const clean = x => x.replace(/^(?:저와\s*함께|Watch|Join me (?:to )?watch(?:ing)?)\s*/i, '').replace(/\s+U-?\d{1,2}\s*$/i, '').trim();
+  const clean = x => x.replace(/^(?:저와\s*함께|Watch|Join me (?:to )?watch(?:ing)?)\s*/i, '').trim();
   const norm = x => x.replace(/\s|fc|f\.c\.|축구클럽|클럽|유소년/gi, '').toLowerCase();
   const a = clean(m[1]), b = clean(m[2]), me = norm(S.teams[S.team]?.name || '');
   if (!me) return;
   const mine = x => { const n = norm(x); return n && (n.includes(me) || me.includes(n)); };
   const opp = mine(a) && !mine(b) ? b : mine(b) && !mine(a) ? a : '';
   if (opp) fopp.value = opp.slice(0, 40);
+  const u = (m[1] + ' ' + m[2]).match(/U-?(\d{1,2})\b/i), hit = u && DIVS().find(x => x.replace(/[\s-]/g, '').toUpperCase() === 'U' + u[1]);
+  if (hit && !S.form.div) { keepForm(); S.form.div = hit; render(); }
 }
 document.addEventListener('input', e => { if (/^vu\d+$/.test(e.target.id || '')) autoFill(e.target.value); });
 document.addEventListener('click', e => {
