@@ -640,7 +640,8 @@ function welSync() {
 }
 ACT.welClose = () => { ls.set(welKey(), '1'); document.querySelectorAll('.wov').forEach(o => o.remove()); };
 ACT.welPush = async (el) => {
-  const st = S.push;
+  let st = S.push;
+  if (!st) { const ps = pushSupport(); st = ps !== 'ok' ? ps : Notification.permission === 'denied' ? 'denied' : 'off'; }
   if (st === 'on') return welSync();
   if (st === 'off') { await ACT.pushOn(el); el.disabled = false; return welSync(); }
   if (st === 'ios-install' || st === 'kakao') return installGuide();
