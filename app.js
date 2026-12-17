@@ -166,7 +166,8 @@ async function loadTeam() {
   S.me = mem.find(m => m.user_id === S.user.id) || S.me;
   if (deepLink()) return;
   render();
-  pushRefresh();
+  welcomePop();
+  pushRefresh().then(welSync, welSync);
 }
 
 // ---------- 로그인 ----------
@@ -613,6 +614,41 @@ function deepLink() {
 navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => {
   if (e.data && e.data.type === 'open' && S.team) { history.replaceState(null, '', e.data.url); loadTeam(); }
 });
+
+// ---------- 웰리스 회원 첫 접속 환영 팝업 (팀별 1번) ----------
+const INSTA = 'https://www.instagram.com/matchlocker_official/';
+const welKey = () => 'tl_wel_' + S.user.id.slice(0, 8) + '_' + S.team;
+function welcomePop() {
+  const t = S.teams[S.team];
+  if (!t || !/웰리스|WELLNESS/i.test(t.name || '') || ls.get(welKey(), '') || document.querySelector('.wov')) return;
+  const ov = document.createElement('div');
+  ov.className = 'wov';
+  ov.innerHTML = `<div class="wpop"><button class="x" data-act="welClose" aria-label="닫기">×</button>
+  <div class="hd"><img src="/logo.svg" alt=""><h3>웰리스 FC 가족 여러분,<br><em>매치라커</em>에 오신 걸 환영해요! 🎉</h3>
+  <p class="lead">이제 경기 영상 · 일지 · 코치님 피드백을<br>여기서 한 번에 확인하실 수 있어요.<br>시작 전에 딱 3가지만 해 주세요.</p></div>
+  <div class="wi"><div class="ic">🔔</div><div class="tx"><b>알림 켜기</b><span>새 경기 영상·공지가 올라오면 휴대폰으로 알려 드려요</span></div><button class="go" id="welPushBtn" data-act="welPush">켜기</button></div>
+  <div class="wi"><div class="ic">📲</div><div class="tx"><b>홈 화면에 추가</b><span>앱처럼 아이콘을 눌러 바로 열 수 있어요</span></div><button class="go" id="welInstBtn" data-act="welInst">추가</button></div>
+  <div class="wi"><div class="ic">📷</div><div class="tx"><b>인스타그램 팔로우</b><span>@matchlocker_official 에서 매치라커 새 소식을 받아 보세요</span></div><a class="go" href="${INSTA}" target="_blank" rel="noopener">팔로우</a></div>
+  <button class="btn" style="margin-top:18px" data-act="welClose">시작하기</button></div>`;
+  document.body.appendChild(ov);
+  welSync();
+}
+function welSync() {
+  const p = document.getElementById('welPushBtn'), i = document.getElementById('welInstBtn');
+  if (p && S.push === 'on') { p.textContent = '켜짐 ✓'; p.classList.add('done'); p.disabled = true; }
+  if (i && isStandalone()) { i.textContent = '완료 ✓'; i.classList.add('done'); i.disabled = true; }
+}
+ACT.welClose = () => { ls.set(welKey(), '1'); document.querySelectorAll('.wov').forEach(o => o.remove()); };
+ACT.welPush = async (el) => {
+  const st = S.push;
+  if (st === 'on') return welSync();
+  if (st === 'off') { await ACT.pushOn(el); el.disabled = false; return welSync(); }
+  if (st === 'ios-install' || st === 'kakao') return installGuide();
+  if (st === 'denied') return toast('휴대폰 설정 → 알림에서 매치라커 알림을 허용해 주세요');
+  toast('이 브라우저는 알림을 지원하지 않아요. 안드로이드는 Chrome, 아이폰은 Safari에서 열어 주세요');
+};
+ACT.welInst = async () => { await ACT.install(); welSync(); };
+window.addEventListener('appinstalled', () => setTimeout(welSync, 100));
 
 // ---------- 휴대폰 푸시 알림 ----------
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
