@@ -618,9 +618,10 @@ navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e
 // ---------- 웰리스 회원 첫 접속 환영 팝업 (팀별 1번) ----------
 const INSTA = 'https://www.instagram.com/matchlocker_official/';
 const welKey = () => 'tl_wel_' + S.user.id.slice(0, 8) + '_' + S.team;
+const welDay = () => new Date().toLocaleDateString('sv-SE'); // 오늘 날짜(휴대폰 시간) — 하루 한 번
 function welcomePop() {
   const t = S.teams[S.team];
-  if (!t || !/웰리스|WELLNESS/i.test(t.name || '') || ls.get(welKey(), '') || document.querySelector('.wov')) return;
+  if (!t || !/웰리스|WELLNESS/i.test(t.name || '') || ls.get(welKey(), '') === welDay() || document.querySelector('.wov')) return;
   const ov = document.createElement('div');
   ov.className = 'wov';
   ov.innerHTML = `<div class="wpop"><button class="x" data-act="welClose" aria-label="닫기">×</button>
@@ -638,7 +639,7 @@ function welSync() {
   if (p && S.push === 'on') { p.textContent = '켜짐 ✓'; p.classList.add('done'); p.disabled = true; }
   if (i && isStandalone()) { i.textContent = '완료 ✓'; i.classList.add('done'); i.disabled = true; }
 }
-ACT.welClose = () => { ls.set(welKey(), '1'); document.querySelectorAll('.wov').forEach(o => o.remove()); };
+ACT.welClose = () => { ls.set(welKey(), welDay()); document.querySelectorAll('.wov').forEach(o => o.remove()); };
 ACT.welPush = async (el) => {
   let st = S.push;
   if (!st) { const ps = pushSupport(); st = ps !== 'ok' ? ps : Notification.permission === 'denied' ? 'denied' : 'off'; }
