@@ -448,6 +448,7 @@ function viewPfTeam() {
       <div class="card"><h3>선수 일지 <span class="muted" style="font-weight:400">${js.length}</span>${ro}</h3>
         <div class="list">${js.map(j => { const n = S.pfv.comments.filter(c => c.journal_id === j.id).length;
           return `<div class="it" data-act="pfJr" data-id="${j.id}" style="cursor:pointer"><div style="flex:1;min-width:0">${esc(pname(j.player_id))}${n ? ` <span class="muted" style="font-size:12px">코멘트 ${n}</span>` : ''}</div>${j.coach_ok ? '<span class="tag ok">확인 ✓</span>' : '<span class="tag">확인 전</span>'}<span class="muted">›</span></div>`; }).join('') || '<p class="muted" style="margin:0">이 영상에 쓴 일지가 없어요.</p>'}</div></div>
+      ${viewsCard(S.pfv.views, S.pfv.members)}
     </div>`;
     return;
   }
@@ -476,9 +477,10 @@ function viewPfTeam() {
 }
 ACT.pfDiv = (el) => { S.pfv.div = el.dataset.v; viewPfTeam(); };
 ACT.pfOpen = async (el) => {
-  S.pfv.mid = el.dataset.id; S.pfv.jid = null; S.pfv.comments = []; S.pfv.journals = []; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
+  S.pfv.mid = el.dataset.id; S.pfv.jid = null; S.pfv.comments = []; S.pfv.journals = []; S.pfv.views = null; S.vi = 0; S.seek = 0; viewPfTeam(); window.scrollTo(0, 0);
   const [c, js] = await Promise.all([q(sb.from('comments').select('*').eq('match_id', el.dataset.id).order('created_at')), q(sb.from('journals').select('*').eq('match_id', el.dataset.id))]);
-  if (S.pfv.mid === el.dataset.id) { S.pfv.comments = c; S.pfv.journals = js; viewPfTeam(); }
+  const vw = await loadViews(el.dataset.id);
+  if (S.pfv.mid === el.dataset.id) { S.pfv.comments = c; S.pfv.journals = js; S.pfv.views = vw; viewPfTeam(); }
 };
 ACT.pfJr = (el) => { S.pfv.jid = el.dataset.id; viewPfTeam(); window.scrollTo(0, 0); };
 ACT.pfJrBack = () => { S.pfv.jid = null; viewPfTeam(); window.scrollTo(0, 0); };
@@ -848,11 +850,42 @@ ACT.divFilter = (el) => { S.divFilter = el.dataset.v; render(); };
 ACT.openMatch = (el) => { S.view = { type: 'match', id: el.dataset.id }; S.vi = 0; S.seek = 0; render(); window.scrollTo(0, 0); loadComments(el.dataset.id); };
 ACT.back = () => { const v = S.view; S.view = v && v.from ? v.from : null; render(); window.scrollTo(0, 0); };
 
+// ---------- 영상 본 사람 (기록은 각자, 보는 건 운영자만) ----------
+const vlogged = new Set();
+function vlog(mid, vi) {
+  const m = (S.matches || []).find(x => x.id === mid);
+  if (!m || !S.user || S.platform || !S.team || m.team_id !== S.team) return;
+  const k = mid + ':' + vi; if (vlogged.has(k)) return; vlogged.add(k);
+  sb.from('match_views').insert({ team_id: m.team_id, match_id: mid, user_id: S.user.id, vi: vi || 0 }).then(() => {}, () => {});
+}
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-vlog]'); if (a) vlog(a.dataset.vlog, +a.dataset.vi || 0); }, true);
+async function loadViews(mid) {
+  if (!S.platform) return null;
+  try { return await q(sb.from('match_views').select('*').eq('match_id', mid).order('created_at', { ascending: false })); } catch { return null; }
+}
+function viewsCard(rows, members) {
+  if (!S.platform) return '';
+  if (!rows) return `<div class="card"><h3>👁 영상 본 사람 <span class="muted" style="font-weight:400;font-size:12px">대표님만 보여요</span></h3><p class="muted" style="margin:0">불러오는 중…</p></div>`;
+  const ok = (members || []).filter(x => x.status === 'approved' && x.user_id);
+  const by = {};
+  rows.forEach(r => { const o = by[r.user_id] || (by[r.user_id] = { n: 0, last: r.created_at }); o.n++; if (r.created_at > o.last) o.last = r.created_at; });
+  const label = u => { const ms = ok.filter(x => x.user_id === u); const x = ms.find(y => y.role === 'player') || ms[0]; return x ? esc(x.name) + (x.role === 'player' ? '' : ` <span class="muted" style="font-size:12px">${ROLE[x.role]}</span>`) : '<span class="muted">나간 사람</span>'; };
+  const seen = Object.keys(by).sort((a, b) => by[b].last.localeCompare(by[a].last));
+  const notYet = ok.filter(x => x.role !== 'admin' && x.role !== 'coach' && !by[x.user_id]);
+  const nyNames = [...new Set(notYet.map(x => x.user_id))].map(label);
+  return `<div class="card"><h3>👁 영상 본 사람 <span class="muted" style="font-weight:400">${seen.length}명</span> <span class="muted" style="font-weight:400;font-size:12px">· 대표님만 보여요</span></h3>
+    <div class="list">${seen.map(u => `<div class="it"><div style="flex:1">${label(u)}</div><span class="muted" style="font-size:12px">${by[u].n}번 · ${fmtDT(by[u].last)}</span></div>`).join('') || '<p class="muted" style="margin:0">아직 영상을 연 사람이 없어요.</p>'}</div>
+    ${nyNames.length ? `<div class="k" style="margin-top:12px">아직 안 본 사람 ${nyNames.length}명</div><div style="line-height:1.8">${nyNames.join(', ')}</div>` : ''}
+    <p class="muted" style="margin:10px 0 0;font-size:12px">'영상 보기'를 누른 기록이에요. 끝까지 봤는지는 알 수 없어요.</p></div>`;
+}
+
 // ---------- 경기 상세 ----------
 async function loadComments(mid) {
   const c = await q(sb.from('comments').select('*').eq('match_id', mid).order('created_at'));
   if (!S.view || S.view.id !== mid && S.view.mid !== mid) return;
-  S.comments = c; S.cmid = mid; render();
+  S.comments = c; S.cmid = mid;
+  if (S.platform) S.vws = { mid, rows: await loadViews(mid) };
+  render();
 }
 function playerBox(m) {
   const vs = m.videos || [];
@@ -863,7 +896,8 @@ function playerBox(m) {
   const box = id
     ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1${S.seek ? `&start=${S.seek}&autoplay=1` : ''}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="경기 영상"></iframe></div>`
     : `<div class="player"><div class="ext"><div style="font-size:34px">▶</div><div style="font-weight:700">${esc(siteName(v.url))} 영상</div><div class="muted" style="font-size:13px">버튼을 누르면 ${esc(siteName(v.url))} 화면에서 바로 재생돼요</div>
-        <a class="sm lime" style="text-decoration:none" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">▶ 영상 보기</a></div></div>`;
+        <a class="sm lime" style="text-decoration:none" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" data-vlog="${m.id}" data-vi="${Math.min(S.vi, vs.length - 1)}">▶ 영상 보기</a></div></div>`;
+  if (id) vlog(m.id, Math.min(S.vi, vs.length - 1));
   return tabs + box;
 }
 ACT.vtab = (el) => { S.vi = +el.dataset.v; S.seek = 0; render(); };
@@ -892,7 +926,8 @@ function viewMatch() {
     ${m.memo ? `<div class="card" style="white-space:pre-wrap;line-height:1.6">${esc(m.memo)}</div>` : ''}
     ${isStaff() ? `<div class="row" style="margin-bottom:12px"><button class="sm" data-act="editMatch" data-id="${m.id}">✎ 수정</button><button class="sm red" data-act="delMatch" data-id="${m.id}">삭제</button></div>` : ''}
     ${F('journal') ? journalBlock(m, cm) : ''}
-    ${vComments}`;
+    ${vComments}
+    ${S.platform ? viewsCard(S.vws && S.vws.mid === m.id ? S.vws.rows : null, S.members) : ''}`;
 }
 function cmtHtml(c) {
   const mine = c.author === S.user.id;
