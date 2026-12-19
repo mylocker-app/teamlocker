@@ -448,7 +448,7 @@ function viewPfTeam() {
       <div class="card"><h3>선수 일지 <span class="muted" style="font-weight:400">${js.length}</span>${ro}</h3>
         <div class="list">${js.map(j => { const n = S.pfv.comments.filter(c => c.journal_id === j.id).length;
           return `<div class="it" data-act="pfJr" data-id="${j.id}" style="cursor:pointer"><div style="flex:1;min-width:0">${esc(pname(j.player_id))}${n ? ` <span class="muted" style="font-size:12px">코멘트 ${n}</span>` : ''}</div>${j.coach_ok ? '<span class="tag ok">확인 ✓</span>' : '<span class="tag">확인 전</span>'}<span class="muted">›</span></div>`; }).join('') || '<p class="muted" style="margin:0">이 영상에 쓴 일지가 없어요.</p>'}</div></div>
-      ${viewsCard(S.pfv.views, S.pfv.members)}
+      ${viewsCard(S.pfv.views, S.pfv.members, m, js)}
     </div>`;
     return;
   }
@@ -863,20 +863,25 @@ async function loadViews(mid) {
   if (!S.platform) return null;
   try { return await q(sb.from('match_views').select('*').eq('match_id', mid).order('created_at', { ascending: false })); } catch { return null; }
 }
-function viewsCard(rows, members) {
+function viewsCard(rows, members, m, journals) {
   if (!S.platform) return '';
   if (!rows) return `<div class="card"><h3>👁 영상 본 사람 <span class="muted" style="font-weight:400;font-size:12px">대표님만 보여요</span></h3><p class="muted" style="margin:0">불러오는 중…</p></div>`;
-  const ok = (members || []).filter(x => x.status === 'approved' && x.user_id);
+  const all = members || [];
+  const pidOf = x => x.role === 'player' ? x.id : x.player_id;
+  const divOf = x => x.division || ((all.find(p => p.id === x.player_id) || {}).division) || null;
+  const ok = all.filter(x => x.status === 'approved' && x.user_id && (!m || !m.division || !divOf(x) || divOf(x) === m.division));
+  const jp = new Set((journals || []).filter(j => !m || j.match_id === m.id).map(j => j.player_id));
+  const jtag = x => x && jp.has(pidOf(x)) ? ' <span class="tag ok" style="font-size:11px">일지 작성</span>' : '';
   const by = {};
   rows.forEach(r => { const o = by[r.user_id] || (by[r.user_id] = { n: 0, last: r.created_at }); o.n++; if (r.created_at > o.last) o.last = r.created_at; });
-  const label = u => { const ms = ok.filter(x => x.user_id === u); const x = ms.find(y => y.role === 'player') || ms[0]; return x ? esc(x.name) + (x.role === 'player' ? '' : ` <span class="muted" style="font-size:12px">${ROLE[x.role]}</span>`) : '<span class="muted">나간 사람</span>'; };
+  const label = u => { const ms = ok.filter(x => x.user_id === u); const x = ms.find(y => y.role === 'player') || ms[0]; return x ? esc(x.name) + (x.role === 'player' ? '' : ` <span class="muted" style="font-size:12px">${ROLE[x.role]}</span>`) + jtag(x) : '<span class="muted">다른 반 · 나간 사람</span>'; };
   const seen = Object.keys(by).sort((a, b) => by[b].last.localeCompare(by[a].last));
   const notYet = ok.filter(x => x.role !== 'admin' && x.role !== 'coach' && !by[x.user_id]);
   const nyNames = [...new Set(notYet.map(x => x.user_id))].map(label);
   return `<div class="card"><h3>👁 영상 본 사람 <span class="muted" style="font-weight:400">${seen.length}명</span> <span class="muted" style="font-weight:400;font-size:12px">· 대표님만 보여요</span></h3>
     <div class="list">${seen.map(u => `<div class="it"><div style="flex:1">${label(u)}</div><span class="muted" style="font-size:12px">${by[u].n}번 · ${fmtDT(by[u].last)}</span></div>`).join('') || '<p class="muted" style="margin:0">아직 영상을 연 사람이 없어요.</p>'}</div>
-    ${nyNames.length ? `<div class="k" style="margin-top:12px">아직 안 본 사람 ${nyNames.length}명</div><div style="line-height:1.8">${nyNames.join(', ')}</div>` : ''}
-    <p class="muted" style="margin:10px 0 0;font-size:12px">'영상 보기'를 누른 기록이에요. 끝까지 봤는지는 알 수 없어요.</p></div>`;
+    ${nyNames.length ? `<div class="k" style="margin-top:12px">아직 안 본 사람 ${nyNames.length}명${m && m.division ? ` · ${esc(m.division)}` : ''}</div><div style="line-height:1.8">${nyNames.join(', ')}</div>` : ''}
+    <p class="muted" style="margin:10px 0 0;font-size:12px">'영상 보기'를 누른 기록이에요. 끝까지 봤는지는 알 수 없어요.<br>12월 19일부터 기록해요. 그 전에 본 건 나오지 않아요.</p></div>`;
 }
 
 // ---------- 경기 상세 ----------
@@ -927,7 +932,7 @@ function viewMatch() {
     ${isStaff() ? `<div class="row" style="margin-bottom:12px"><button class="sm" data-act="editMatch" data-id="${m.id}">✎ 수정</button><button class="sm red" data-act="delMatch" data-id="${m.id}">삭제</button></div>` : ''}
     ${F('journal') ? journalBlock(m, cm) : ''}
     ${vComments}
-    ${S.platform ? viewsCard(S.vws && S.vws.mid === m.id ? S.vws.rows : null, S.members) : ''}`;
+    ${S.platform ? viewsCard(S.vws && S.vws.mid === m.id ? S.vws.rows : null, S.members, m, S.journals) : ''}`;
 }
 function cmtHtml(c) {
   const mine = c.author === S.user.id;
