@@ -1194,11 +1194,13 @@ function viewTeamInner() {
         ${m.role === 'player' && !m.user_id ? '<div class="muted" style="font-size:12px">폰 미연결 · 보호자가 관리</div>' : ''}</div>
       ${isStaff() && m.user_id !== S.user.id && (m.role !== 'admin' || isAdmin()) ? `<button class="sm" style="flex:0 0 auto" data-act="editMem" data-id="${m.id}">관리</button>` : ''}</div>`;
   const editing = S.memEdit && S.members.find(m => m.id === S.memEdit);
-  const byDiv = DIVS().length ? DIVS().map(d => ['선수 · ' + d, players.filter(p => p.division === d)]).concat([['선수 · 반 미정', players.filter(p => !p.division || !DIVS().includes(p.division))]]) : [['선수', players]];
+  const md = myDiv(); // 선수·보호자는 자기 반만 (코치진은 전체)
+  const byDiv = md ? [['선수 · ' + md, players.filter(p => p.division === md)]] : DIVS().length ? DIVS().map(d => ['선수 · ' + d, players.filter(p => p.division === d)]).concat([['선수 · 반 미정', players.filter(p => !p.division || !DIVS().includes(p.division))]]) : [['선수', players]];
   const parents = ap.filter(m => m.role === 'parent'), pdiv = m => memberById(m.player_id)?.division || m.division;
-  const byDivP = DIVS().length ? DIVS().map(d => ['보호자 · ' + d, parents.filter(m => pdiv(m) === d)]).concat([['보호자 · 반 미정', parents.filter(m => !DIVS().includes(pdiv(m)))]]) : [['보호자', parents]];
+  const byDivP = md ? [['보호자 · ' + md, parents.filter(m => pdiv(m) === md)]] : DIVS().length ? DIVS().map(d => ['보호자 · ' + d, parents.filter(m => pdiv(m) === d)]).concat([['보호자 · 반 미정', parents.filter(m => !DIVS().includes(pdiv(m)))]]) : [['보호자', parents]];
   const groups = [['코칭스태프', ap.filter(m => m.role === 'admin' || m.role === 'coach')]].concat(byDiv, byDivP);
   return `<h2>팀</h2>
+    ${md && DIVS().length > 1 ? `<p class="muted" style="margin:-4px 0 10px">${esc(md)} 팀원만 보여요</p>` : ''}
     ${kidCard()}
     ${isStaff() ? `<div class="card center"><h3>초대 코드</h3><div class="code">${esc(t.code)}</div>
       <p class="muted" style="margin:4px 0 0">이 숫자와 앱 주소를 단톡방에 보내면 가입할 수 있어요.</p>
