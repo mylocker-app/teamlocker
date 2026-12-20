@@ -26,6 +26,7 @@ async function q(p) {
   return data;
 }
 const ROLE = { admin: '관리자', coach: '코치', player: '선수', parent: '보호자' };
+const roleName = m => (m && m.title) || ROLE[m && m.role] || '';
 const isStaff = () => S.me && S.me.status === 'approved' && (S.me.role === 'admin' || S.me.role === 'coach');
 const isAdmin = () => S.me && S.me.status === 'approved' && S.me.role === 'admin';
 const F = k => ((S.teams[S.team] || {}).features || {})[k] !== false;
@@ -210,7 +211,7 @@ function startCards() {
   // 가입 신청 현황 (대기·거절)
   const mine = S.mems.filter(m => m.status !== 'approved');
   if (mine.length) h += `<div class="card"><h3>가입 신청 현황</h3><div class="list">${mine.map(m => `<div class="it">${teamImg(S.teams[m.team_id], 36)}
-      <div style="flex:1;min-width:0"><b>${esc(S.teams[m.team_id]?.name || '팀')}</b><div class="muted">${ROLE[m.role]} · ${esc(m.name)}${m.division ? ' · ' + esc(m.division) : ''}</div>
+      <div style="flex:1;min-width:0"><b>${esc(S.teams[m.team_id]?.name || '팀')}</b><div class="muted">${roleName(m)} · ${esc(m.name)}${m.division ? ' · ' + esc(m.division) : ''}</div>
       ${m.status === 'rejected' ? `<div style="color:var(--red);font-size:13px;margin-top:3px">거절됨${m.reason ? ': ' + esc(m.reason) : ''}</div>` : ''}</div>
       ${m.status === 'pending' ? '<span class="tag warn">승인 대기</span>' : `<button class="sm" style="flex:0 0 auto" data-act="dropJoin" data-id="${m.id}">닫기</button>`}</div>`).join('')}</div>
     ${mine.some(m => m.status === 'pending') ? `<p class="muted" style="margin:8px 0 0">코치님이 승인하면 바로 쓸 수 있어요.</p><button class="btn ghost" data-act="reload">새로고침</button>` : ''}
@@ -516,7 +517,7 @@ function render() {
   else body = S.tab === 'match' ? viewMatches() : S.tab === 'notice' ? viewNotices() : S.tab === 'jr' ? viewJournals() : viewTeam();
   if (S.tab === 'notice' && !S.view) noticeSeen();
   $app().innerHTML = `
-  <div class="top">${teamImg(t, 34)}<div><div class="t1">${esc(t?.name || '')}</div><div class="t2">매치라커 · ${ROLE[S.me.role]} ${esc(S.me.name)}</div></div><div class="sp"></div>
+  <div class="top">${teamImg(t, 34)}<div><div class="t1">${esc(t?.name || '')}</div><div class="t2">매치라커 · ${roleName(S.me)} ${esc(S.me.name)}</div></div><div class="sp"></div>
     ${S.platform ? `<button class="sm" data-act="goPlatform">운영자</button>` : ''}${S.mems.filter(m => m.status === 'approved').length > 1 ? `<button class="sm" style="margin-left:6px" data-act="switchTeam">팀 바꾸기</button>` : ''}</div>
   <div class="wrap">${body}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, n]) => `<button class="${S.tab === k && !S.view ? 'on' : ''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k === 'team' && pend ? `<span class="dot">${pend}</span>` : ''}${k === 'jr' && jrWait ? `<span class="dot">${jrWait}</span>` : ''}${k === 'notice' && ntNew && S.tab !== 'notice' ? `<span class="dot">${ntNew}</span>` : ''}</button>`).join('')}</div></nav>`;
@@ -1173,6 +1174,7 @@ function viewTeamInner() {
   const ap = S.members.filter(m => m.status === 'approved');
   const pend = S.members.filter(m => m.status === 'pending' && m.user_id);
   const order = { admin: 0, coach: 1, player: 2, parent: 3 };
+  const rk = m => order[m.role] + (m.role === 'coach' && m.title ? -0.5 : 0);
   // 승인 전 확인: 이미 같은 아이에 연결된 보호자 / 같은 이름 선수
   const joinWarn = m => {
     let w = '';
@@ -1186,9 +1188,9 @@ function viewTeamInner() {
     }
     return w ? `<div style="color:#FFB020;font-size:13px;margin-top:4px">⚠ ${w}</div>` : '';
   };
-  ap.sort((a, b) => order[a.role] - order[b.role] || (a.number ?? 999) - (b.number ?? 999) || a.name.localeCompare(b.name));
+  ap.sort((a, b) => rk(a) - rk(b) || (a.number ?? 999) - (b.number ?? 999) || a.name.localeCompare(b.name));
   const players = ap.filter(m => m.role === 'player');
-  const mrow = m => `<div class="it">${m.role === 'player' ? `<span class="no">${m.number ?? ''}</span>` : `<span class="tag ${m.role === 'admin' ? 'lime' : ''}" style="flex:0 0 auto">${ROLE[m.role]}</span>`}
+  const mrow = m => `<div class="it">${m.role === 'player' ? `<span class="no">${m.number ?? ''}</span>` : `<span class="tag ${m.role === 'admin' || m.title ? 'lime' : ''}" style="flex:0 0 auto">${roleName(m)}</span>`}
       <div style="flex:1;min-width:0"><b>${esc(m.name)}</b> ${m.role === 'player' || m.role === 'parent' ? divTag(m.division) : ''}${m.user_id === S.user.id ? ' <span class="muted">(나)</span>' : ''}
         ${m.role === 'parent' ? `<div class="muted">${m.player_id ? '자녀: ' + esc(memberById(m.player_id)?.name || '') : '자녀 연결 안 됨'}</div>` : ''}
         ${m.role === 'player' && !m.user_id ? '<div class="muted" style="font-size:12px">폰 미연결 · 보호자가 관리</div>' : ''}</div>
@@ -1216,7 +1218,7 @@ function viewTeamInner() {
       ${[['journal', '선수 일지', '경기마다 선수가 일지를 쓰고 코치가 확인'], ['comments', '영상 코멘트', '영상 아래에 팀원 누구나 의견 남기기'], ['parents', '보호자 가입', '보호자도 가입해서 자녀 일지·영상 보기 (성인팀은 끄기)'], ['approve', '가입 승인', '끄면 코드만 있으면 바로 가입 (코치는 항상 승인)']]
         .map(([k, n, d]) => `<div class="sw"><div class="tx"><b>${n}</b><span>${d}</span></div><button class="tog ${F(k) ? 'on' : ''}" data-act="feat" data-v="${k}" aria-label="${n} ${F(k) ? '끄기' : '켜기'}"></button></div>`).join('')}
       <div class="k">팀 이름</div><div class="row"><input type="text" id="tname2" maxlength="40" value="${esc(t.name)}"><button class="sm" style="flex:0 0 auto" data-act="renameTeam">바꾸기</button></div></div>` : ''}
-    <div class="card"><h3>내 정보</h3><div class="muted">${ROLE[S.me.role]} · ${esc(S.me.name)}${isAnon() ? ' · 선수 폰' : ''}</div>
+    <div class="card"><h3>내 정보</h3><div class="muted">${roleName(S.me)} · ${esc(S.me.name)}${isAnon() ? ' · 선수 폰' : ''}</div>
       ${isAnon() ? `<p class="muted" style="margin:10px 0 0">이 폰은 보호자 코드로 연결된 선수 폰이에요.</p>` : `<button class="btn ghost" data-act="otherTeam">다른 팀 가입·만들기</button>
       <button class="btn ghost" data-act="logout">로그아웃</button>
       ${S.me.role !== 'admin' ? `<button class="btn red" data-act="leave">이 팀에서 나가기</button>` : ''}`}
@@ -1248,19 +1250,19 @@ ACT.kidUnlink = async (el) => {
 function memEditor(m, players) {
   return `<div class="card" style="border:1.5px solid var(--lime)"><h3>${esc(m.name)} 관리</h3>
     <div class="k" style="margin-top:0">이름</div><input type="text" id="me_name" maxlength="30" value="${esc(m.name)}">
-    <div class="k">역할</div><div class="chips">${(isAdmin() ? ['admin', 'coach', 'player', 'parent'] : ['coach', 'player', 'parent']).map(r => `<button class="chip ${S.memRole === r ? 'on' : ''}" data-act="memRole" data-v="${r}">${ROLE[r]}</button>`).join('')}</div>
+    <div class="k">역할</div><div class="chips">${(isAdmin() ? ['admin', 'director', 'coach', 'player', 'parent'] : ['director', 'coach', 'player', 'parent']).map(r => `<button class="chip ${S.memRole === r ? 'on' : ''}" data-act="memRole" data-v="${r}">${r === 'director' ? '감독' : ROLE[r]}</button>`).join('')}</div>
     ${S.memRole === 'player' ? `<div class="k">등번호</div><input type="number" id="me_num" min="0" max="999" value="${m.number ?? ''}">` : ''}
     ${(S.memRole === 'player' || S.memRole === 'parent') && DIVS().length ? `<div class="k">연령반</div><select id="me_div"><option value="">미정</option>${DIVS().map(d => `<option value="${esc(d)}" ${m.division === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>` : ''}
     ${S.memRole === 'parent' ? `<div class="k">자녀 연결</div><select id="me_child"><option value="">선택 안 함</option>${players.map(p => `<option value="${p.id}" ${m.player_id === p.id ? 'selected' : ''}>${esc(p.name)}${p.number != null ? ' (' + p.number + ')' : ''}</option>`).join('')}</select>` : ''}
     ${m.role === 'player' && !m.user_id ? `<div class="k">선수 폰 연결</div>${S.kidCode && S.kidCode.pid === m.id && S.kidCode.until > Date.now() ? `<div class="code" style="text-align:left">${esc(S.kidCode.code)}</div><div class="muted" style="font-size:12px">선수 폰에서 [선수 폰 연결하기] → 이 숫자 (10분)</div>` : `<button class="sm" data-act="kidCode" data-id="${m.id}">연결 코드 만들기</button>`}` : ''}
     <div class="row" style="margin-top:12px"><button class="sm lime" data-act="saveMem">저장</button><button class="sm" data-act="closeMem">닫기</button><button class="sm red" data-act="kick" data-id="${m.id}">팀에서 내보내기</button></div></div>`;
 }
-ACT.editMem = (el) => { const m = S.members.find(x => x.id === el.dataset.id); S.memEdit = m.id; S.memRole = m.role; render(); window.scrollTo(0, 0); };
+ACT.editMem = (el) => { const m = S.members.find(x => x.id === el.dataset.id); S.memEdit = m.id; S.memRole = m.role === 'coach' && m.title === '감독' ? 'director' : m.role; render(); window.scrollTo(0, 0); };
 ACT.memRole = (el) => { const n = val('me_name'); S.memRole = el.dataset.v; render(); const i = document.getElementById('me_name'); if (i) i.value = n; };
 ACT.closeMem = () => { S.memEdit = null; render(); };
 ACT.saveMem = async () => {
   const name = val('me_name'); if (!name) return toast('이름을 넣어 주세요');
-  const up = { name, role: S.memRole };
+  const up = { name, role: S.memRole === 'director' ? 'coach' : S.memRole, title: S.memRole === 'director' ? '감독' : null };
   if (S.memRole === 'player') { const n = val('me_num'); up.number = n === '' ? null : parseInt(n, 10); up.player_id = null; }
   else up.number = null;
   if (S.memRole === 'parent') up.player_id = val('me_child') || null; else if (S.memRole !== 'player') up.player_id = null;
