@@ -847,6 +847,7 @@ ACT.mView = (el) => { S.mView = el.dataset.v; ls.set('tl_mview', S.mView); rende
 ACT.calMove = (el) => { S.calMonth = ymShift(S.calMonth || ym(today()), +el.dataset.v); S.calDay = null; render(); };
 ACT.calDay = (el) => { S.calDay = el.dataset.v === S.calDay ? null : (el.dataset.v || null); render(); };
 ACT.filter = (el) => { S.filter = el.dataset.v; render(); };
+ACT.jrDiv = (el) => { S.jrDiv = el.dataset.v; render(); };
 ACT.divFilter = (el) => { S.divFilter = el.dataset.v; render(); };
 ACT.openMatch = (el) => { S.view = { type: 'match', id: el.dataset.id }; S.vi = 0; S.seek = 0; render(); window.scrollTo(0, 0); loadComments(el.dataset.id); };
 ACT.back = () => { const v = S.view; S.view = v && v.from ? v.from : null; render(); window.scrollTo(0, 0); };
@@ -1075,12 +1076,18 @@ ACT.jrOk = async (el) => {
 // 일지 탭
 function viewJournals() {
   if (isStaff()) {
-    const wait = S.journals.filter(j => !j.coach_ok).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
-    const done = S.journals.filter(j => j.coach_ok).sort((a, b) => (b.coach_ok_at || '').localeCompare(a.coach_ok_at || '')).slice(0, 30);
+    // 학년(반)별로 나눠 보기: 팀에 반이 2개 이상일 때만
+    const dl = DIVS(), jd = j => memberById(j.player_id)?.division || (S.matches.find(x => x.id === j.match_id) || {}).division || '';
+    if (S.jrDiv && S.jrDiv !== 'all' && !dl.includes(S.jrDiv)) S.jrDiv = 'all';
+    const sel = dl.length > 1 ? S.jrDiv || 'all' : 'all', inD = j => sel === 'all' || jd(j) === sel;
+    const nWait = d => S.journals.filter(j => !j.coach_ok && (d === 'all' || jd(j) === d)).length;
+    const chips = dl.length > 1 ? `<div class="chips" style="margin-bottom:14px">${['all', ...dl].map(d => `<button class="chip ${sel === d ? 'on' : ''}" data-act="jrDiv" data-v="${esc(d)}">${d === 'all' ? '전체' : esc(d)}${nWait(d) ? ` <span style="opacity:.75">${nWait(d)}</span>` : ''}</button>`).join('')}</div>` : '';
+    const wait = S.journals.filter(j => !j.coach_ok && inD(j)).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    const done = S.journals.filter(j => j.coach_ok && inD(j)).sort((a, b) => (b.coach_ok_at || '').localeCompare(a.coach_ok_at || '')).slice(0, 30);
     const row = j => { const m = S.matches.find(x => x.id === j.match_id) || {}; const p = memberById(j.player_id) || {};
-      return `<div class="it" data-act="openJr" data-id="${j.id}" style="cursor:pointer"><span class="no">${p.number ?? ''}</span><div style="flex:1;min-width:0"><b>${esc(p.name || '선수')}</b>
+      return `<div class="it" data-act="openJr" data-id="${j.id}" style="cursor:pointer"><span class="no">${p.number ?? ''}</span><div style="flex:1;min-width:0"><b>${esc(p.name || '선수')}</b> ${sel === 'all' && dl.length > 1 ? divTag(jd(j)) : ''}
         <div class="muted">${m.day ? fmtDay(m.day) : ''} · ${m.kind === 'match' ? 'vs ' + esc(m.opponent || '') : esc(m.opponent || '훈련')}</div></div>${j.coach_ok ? '<span class="tag ok">✓</span>' : '<span class="tag warn">확인 ›</span>'}</div>`; };
-    return `<h2>일지 확인</h2>
+    return `<h2>일지 확인</h2>${chips}
       <div class="card"><h3>확인 기다리는 일지 <span class="muted" style="font-weight:400">${wait.length}</span></h3><div class="list">${wait.map(row).join('') || '<p class="muted" style="margin:0">모두 확인했어요 👍</p>'}</div></div>
       ${done.length ? `<div class="card"><h3>최근 확인한 일지</h3><div class="list">${done.map(row).join('')}</div></div>` : ''}`;
   }
