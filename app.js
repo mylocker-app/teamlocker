@@ -1197,7 +1197,7 @@ function viewTeamInner() {
   const md = myDiv(); // 선수·보호자는 자기 반만 (코치진은 전체)
   const byDiv = md ? [['선수 · ' + md, players.filter(p => p.division === md)]] : DIVS().length ? DIVS().map(d => ['선수 · ' + d, players.filter(p => p.division === d)]).concat([['선수 · 반 미정', players.filter(p => !p.division || !DIVS().includes(p.division))]]) : [['선수', players]];
   const parents = ap.filter(m => m.role === 'parent'), pdiv = m => memberById(m.player_id)?.division || m.division;
-  const byDivP = md ? [['보호자 · ' + md, parents.filter(m => pdiv(m) === md)]] : DIVS().length ? DIVS().map(d => ['보호자 · ' + d, parents.filter(m => pdiv(m) === d)]).concat([['보호자 · 반 미정', parents.filter(m => !DIVS().includes(pdiv(m)))]]) : [['보호자', parents]];
+  const byDivP = S.me.role === 'player' ? [] : md ? [['보호자 · ' + md, parents.filter(m => pdiv(m) === md)]] : DIVS().length ? DIVS().map(d => ['보호자 · ' + d, parents.filter(m => pdiv(m) === d)]).concat([['보호자 · 반 미정', parents.filter(m => !DIVS().includes(pdiv(m)))]]) : [['보호자', parents]];
   const groups = [['코칭스태프', ap.filter(m => m.role === 'admin' || m.role === 'coach')]].concat(byDiv, byDivP);
   return `<h2>팀</h2>
     ${md && DIVS().length > 1 ? `<p class="muted" style="margin:-4px 0 10px">${esc(md)} 팀원만 보여요</p>` : ''}
