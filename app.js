@@ -612,6 +612,11 @@ function deepLink() {
   if (go === 'team') { S.tab = 'team'; S.view = null; }
   else if (go === 'notice') { S.tab = 'notice'; S.view = null; S.ntOpen = id; }
   else if (go === 'match' && S.matches.some(m => m.id === id)) { S.view = { type: 'match', id }; S.vi = 0; S.seek = 0; loadComments(id); }
+  else if (go === 'jr') {
+    S.tab = F('journal') ? 'jr' : S.tab; S.view = null;
+    const j = (S.journals || []).find(x => x.id === id);
+    if (j && isStaff()) { S.view = { type: 'journal', id: j.id, mid: j.match_id, from: null }; loadComments(j.match_id); }
+  }
   return false;
 }
 navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => {
@@ -1010,7 +1015,11 @@ ACT.saveJr = async (el) => {
   el.disabled = true;
   try {
     if (old) await q(sb.from('journals').update({ body }).eq('id', old.id));
-    else await q(sb.from('journals').insert({ team_id: S.team, match_id: mid, player_id: pid, author: S.user.id, body }));
+    else {
+      const ins = await q(sb.from('journals').insert({ team_id: S.team, match_id: mid, player_id: pid, author: S.user.id, body }).select('id'));
+      const nid = ins && ins[0] && ins[0].id;
+      if (nid) sendPush('journal', nid); // 감독·코치에게 새 일지 알림 (처음 쓸 때 한 번)
+    }
     S.jEdit = null; S.jRate = undefined;
     S.journals = await q(sb.from('journals').select('*').eq('team_id', S.team));
     render(); toast('일지를 저장했어요');
