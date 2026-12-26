@@ -548,10 +548,11 @@ function viewNotices() {
     const isNew = n.created_at > seen && n.author !== S.user.id;
     return `<div class="card" style="${n.pinned ? 'border:1.5px solid var(--lime)' : ''}">
       <div class="row" style="align-items:flex-start;gap:8px;cursor:pointer" data-act="ntOpen" data-id="${n.id}">
-        <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:17px">${n.pinned ? '📌 ' : ''}${esc(n.title)}${isNew ? ' <span class="tag lime" style="font-size:11px">NEW</span>' : ''}</div>
+        <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:17px">${n.pinned ? '📌 ' : ''}${esc(n.title)}${isNew ? ' <span class="tag lime" style="font-size:11px">NEW</span>' : ''}${!open && (n.images || []).filter(okImg).length ? ` <span class="muted" style="font-size:13px;font-weight:600">📷 ${(n.images || []).filter(okImg).length}</span>` : ''}</div>
         <div class="muted" style="font-size:12px;margin-top:3px">${esc(n.author_name)} · ${fmtDT(n.created_at)}${n.updated_at && n.updated_at.slice(0, 16) !== n.created_at.slice(0, 16) ? ' · 수정됨' : ''}</div></div>
         ${!open ? '<span class="muted">›</span>' : ''}</div>
       ${open && n.body ? `<div style="white-space:pre-wrap;line-height:1.65;margin-top:10px">${linkify(n.body)}</div>` : ''}
+      ${open ? ntImgs(n) : ''}
       ${open && isAdmin() ? `<div class="row" style="margin-top:12px"><button class="sm" data-act="ntEdit" data-id="${n.id}">✎ 수정</button><button class="sm red" data-act="ntDel" data-id="${n.id}">삭제</button></div>` : ''}
     </div>`;
   };
@@ -561,10 +562,85 @@ function viewNotices() {
     ${list.map(card).join('') || `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">📢</div><h3 style="margin-top:8px">아직 공지가 없어요</h3>
       <p class="muted">${isAdmin() ? '[＋ 공지 쓰기]로 경기 일정, 준비물 같은 소식을 알려 주세요.<br>알림을 켠 사람 휴대폰에 바로 울려요.' : '감독님이 공지를 올리면 여기에 보여요.'}</p></div>`}`;
 }
+// ----- 공지 사진 -----
+const NT_MAX = 5, NT_BUCKET = 'notice-images';
+const NT_PREFIX = TL_CONFIG.url + '/storage/v1/object/public/' + NT_BUCKET + '/';
+function okImg(u) { return typeof u === 'string' && u.startsWith(NT_PREFIX) && !/[\s"'<>]/.test(u); }
+function ntImgs(n) {
+  const im = (n.images || []).filter(okImg); if (!im.length) return '';
+  if (im.length === 1) return `<img src="${esc(im[0])}" alt="공지 사진" loading="lazy" data-act="ntImg" data-u="${esc(im[0])}" style="display:block;width:100%;max-height:460px;object-fit:cover;border-radius:12px;margin-top:10px;cursor:zoom-in;background:var(--card2)">`;
+  return `<div style="display:grid;grid-template-columns:repeat(${im.length === 2 || im.length === 4 ? 2 : 3},1fr);gap:6px;margin-top:10px">${im.map(u => `<img src="${esc(u)}" alt="공지 사진" loading="lazy" data-act="ntImg" data-u="${esc(u)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;cursor:zoom-in;background:var(--card2)">`).join('')}</div>`;
+}
+function ntPath(u) { return okImg(u) ? decodeURIComponent(u.slice(NT_PREFIX.length).split('?')[0]) : null; }
+function ntRemoveFiles(urls) {
+  const p = (urls || []).map(ntPath).filter(Boolean);
+  if (p.length) sb.storage.from(NT_BUCKET).remove(p).catch(() => {});
+}
+function ntKeep() {
+  if (!S.nform) return;
+  const t = document.getElementById('ntitle'), b = document.getElementById('nbody'), pi = document.getElementById('npin'), pu = document.getElementById('npush');
+  if (t) S.nform.title = t.value; if (b) S.nform.body = b.value; if (pi) S.nform.pinned = pi.checked; if (pu) S.nform.push = pu.checked;
+}
+// 휴대폰 사진은 커서, 긴 쪽 1600px · JPEG로 줄여서 올림
+function shrinkImg(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/jpeg', 0.82);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('load')); };
+    im.src = url;
+  });
+}
+ACT.ntImgAdd = () => {
+  if (S.ntUp) return;
+  const left = NT_MAX - (S.nform.images || []).length; if (left <= 0) return toast(`사진은 ${NT_MAX}장까지 올릴 수 있어요`);
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+  inp.onchange = async () => {
+    const fs = [...(inp.files || [])].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
+    if (!fs.length) return;
+    if (fs.length > left) toast(`사진은 ${NT_MAX}장까지라 ${left}장만 올릴게요`);
+    ntKeep(); S.ntUp = true; render();
+    let fail = 0;
+    for (const f of fs.slice(0, left)) {
+      try {
+        const blob = await shrinkImg(f);
+        const id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+        const path = `${S.team}/${id}.jpg`;
+        const { error } = await sb.storage.from(NT_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+        if (error) throw error;
+        const u = sb.storage.from(NT_BUCKET).getPublicUrl(path).data.publicUrl;
+        S.nform.images.push(u); S.ntAdded = (S.ntAdded || []).concat(u);
+      } catch (e) { console.error(e); fail++; }
+    }
+    S.ntUp = false;
+    if (S.view && S.view.type === 'nform') render();
+    if (fail) toast(`사진 ${fail}장을 올리지 못했어요. 다른 사진으로 다시 해 주세요`);
+  };
+  inp.click();
+};
+ACT.ntImgDel = (el) => {
+  ntKeep(); const i = +el.dataset.i, u = S.nform.images[i]; if (u == null) return;
+  S.nform.images.splice(i, 1);
+  if ((S.ntAdded || []).includes(u)) { ntRemoveFiles([u]); S.ntAdded = S.ntAdded.filter(x => x !== u); }
+  render();
+};
+ACT.ntImg = (el) => {
+  const u = el.dataset.u; if (!okImg(u)) return;
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out';
+  const im = document.createElement('img'); im.src = u; im.alt = '공지 사진'; im.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;border-radius:8px';
+  const x = document.createElement('div'); x.textContent = '✕'; x.style.cssText = 'position:absolute;top:14px;right:18px;color:#fff;font-size:28px;font-weight:700';
+  d.appendChild(im); d.appendChild(x); d.onclick = () => d.remove(); document.body.appendChild(d);
+};
 function linkify(t) { return esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer" style="color:var(--lime);word-break:break-all">${u}</a>`); }
 ACT.ntOpen = (el) => { S.ntOpen = S.ntOpen === el.dataset.id ? null : el.dataset.id; render(); };
-ACT.ntNew = () => { S.view = { type: 'nform', id: null }; S.nform = { title: '', body: '', pinned: false, push: true }; render(); window.scrollTo(0, 0); };
-ACT.ntEdit = (el) => { const n = S.notices.find(x => x.id === el.dataset.id); if (!n) return; S.view = { type: 'nform', id: n.id }; S.nform = { title: n.title, body: n.body, pinned: n.pinned, push: false }; render(); window.scrollTo(0, 0); };
+ACT.ntNew = () => { S.view = { type: 'nform', id: null }; S.nform = { title: '', body: '', pinned: false, push: true, images: [], orig: [] }; S.ntAdded = []; render(); window.scrollTo(0, 0); };
+ACT.ntEdit = (el) => { const n = S.notices.find(x => x.id === el.dataset.id); if (!n) return; S.view = { type: 'nform', id: n.id }; S.nform = { title: n.title, body: n.body, pinned: n.pinned, push: false, images: (n.images || []).filter(okImg), orig: (n.images || []).filter(okImg) }; S.ntAdded = []; render(); window.scrollTo(0, 0); };
 function viewNoticeForm() {
   const f = S.nform, edit = !!S.view.id;
   return `<button class="back" data-act="ntCancel">← 공지</button>
@@ -572,31 +648,38 @@ function viewNoticeForm() {
     <div class="card">
       <div class="k" style="margin-top:0">제목</div><input type="text" id="ntitle" maxlength="80" value="${esc(f.title)}" placeholder="예) 12/20(토) 연습경기 안내">
       <div class="k">내용</div><textarea id="nbody" maxlength="3000" style="min-height:160px" placeholder="예) 9시까지 운동장 집합, 물·간식 준비해 주세요">${esc(f.body)}</textarea>
+      <div class="k">사진 <span class="muted" style="font-weight:400;font-size:12px">(최대 ${NT_MAX}장 · 선택)</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${(f.images || []).map((u, i) => `<div style="position:relative;width:86px;height:86px;border-radius:12px;overflow:hidden;background:var(--card2)"><img src="${esc(u)}" alt="첨부 사진" style="width:100%;height:100%;object-fit:cover"><button type="button" data-act="ntImgDel" data-i="${i}" aria-label="사진 빼기" style="position:absolute;top:4px;right:4px;width:28px;height:28px;min-height:0;border-radius:50%;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:14px;line-height:28px;padding:0;margin:0">✕</button></div>`).join('')}
+        ${(f.images || []).length < NT_MAX ? `<button type="button" class="sm" data-act="ntImgAdd" ${S.ntUp ? 'disabled' : ''} style="width:86px;height:86px;border-radius:12px;flex:0 0 auto;margin:0;line-height:1.35;font-size:13px">${S.ntUp ? '올리는 중…' : '📷<br>사진 추가'}</button>` : ''}</div>
       <label style="display:flex;align-items:center;gap:10px;margin-top:14px;font-size:15px"><input type="checkbox" id="npin" ${f.pinned ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 auto;margin:0"> 맨 위에 고정 📌</label>
       ${edit ? '' : `<label style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px"><input type="checkbox" id="npush" ${f.push ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 auto;margin:0"> 팀원 휴대폰에 알림 보내기 🔔</label>`}
       <button class="btn" data-act="ntSave">${edit ? '저장' : '공지 올리기'}</button>
     </div>`;
 }
-ACT.ntCancel = () => { S.view = null; render(); };
+ACT.ntCancel = () => { if (S.ntUp) return toast('사진을 올리는 중이에요. 잠시만요'); ntRemoveFiles(S.ntAdded || []); S.ntAdded = []; S.view = null; render(); };
 ACT.ntSave = async (el) => {
-  const title = val('ntitle'), body = (document.getElementById('nbody').value || '').trim();
+  if (S.ntUp) return toast('사진을 올리는 중이에요. 잠시만요');
+  const title = val('ntitle'), body = (document.getElementById('nbody').value || '').trim(), images = (S.nform.images || []).filter(okImg);
   const pinned = document.getElementById('npin').checked, push = !!(document.getElementById('npush') || {}).checked;
   if (!title) return toast('제목을 적어 주세요');
   el.disabled = true;
   const wasEdit = !!S.view.id;
   try {
-    if (S.view.id) await q(sb.from('notices').update({ title, body, pinned }).eq('id', S.view.id));
+    if (S.view.id) await q(sb.from('notices').update({ title, body, pinned, images }).eq('id', S.view.id));
     else {
-      const id = (await q(sb.from('notices').insert({ team_id: S.team, author: S.user.id, author_name: S.me.name, title, body, pinned }).select('id')))[0].id;
+      const id = (await q(sb.from('notices').insert({ team_id: S.team, author: S.user.id, author_name: S.me.name, title, body, pinned, images }).select('id')))[0].id;
       if (push) sendPush('notice', id);
     }
+    ntRemoveFiles((S.nform.orig || []).concat(S.ntAdded || []).filter(u => !images.includes(u))); S.ntAdded = [];
     S.notices = await q(sb.from('notices').select('*').eq('team_id', S.team).order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(100));
     S.view = null; S.tab = 'notice'; render(); window.scrollTo(0, 0); toast(wasEdit ? '고쳤어요' : push ? '공지를 올리고 알림을 보냈어요' : '공지를 올렸어요');
   } catch { el.disabled = false; }
 };
 ACT.ntDel = async (el) => {
   if (!confirm('이 공지를 지울까요?')) return;
+  const dn = (S.notices || []).find(x => x.id === el.dataset.id);
   await q(sb.from('notices').delete().eq('id', el.dataset.id));
+  if (dn) ntRemoveFiles((dn.images || []).filter(okImg));
   S.notices = S.notices.filter(x => x.id !== el.dataset.id); render(); toast('지웠어요');
 };
 // 알림에서 눌러 들어온 경우
