@@ -553,14 +553,14 @@ function viewNotices() {
         ${!open ? '<span class="muted">›</span>' : ''}</div>
       ${open && n.body ? `<div style="white-space:pre-wrap;line-height:1.65;margin-top:10px">${linkify(n.body)}</div>` : ''}
       ${open ? ntImgs(n) : ''}
-      ${open && isAdmin() ? `<div class="row" style="margin-top:12px"><button class="sm" data-act="ntEdit" data-id="${n.id}">✎ 수정</button><button class="sm red" data-act="ntDel" data-id="${n.id}">삭제</button></div>` : ''}
+      ${open && (isAdmin() || (isStaff() && n.author === S.user.id)) ? `<div class="row" style="margin-top:12px"><button class="sm" data-act="ntEdit" data-id="${n.id}">✎ 수정</button><button class="sm red" data-act="ntDel" data-id="${n.id}">삭제</button></div>` : ''}
     </div>`;
   };
   return `<div class="row" style="margin-bottom:12px"><h2 style="margin:0">우리 팀 공지</h2>
-      ${isAdmin() ? `<button class="sm lime" style="flex:0 0 auto" data-act="ntNew">＋ 공지 쓰기</button>` : ''}</div>
+      ${isStaff() ? `<button class="sm lime" style="flex:0 0 auto" data-act="ntNew">＋ 공지 쓰기</button>` : ''}</div>
     ${pushCard(true)}
     ${list.map(card).join('') || `<div class="card center" style="padding:36px 16px"><div style="font-size:40px">📢</div><h3 style="margin-top:8px">아직 공지가 없어요</h3>
-      <p class="muted">${isAdmin() ? '[＋ 공지 쓰기]로 경기 일정, 준비물 같은 소식을 알려 주세요.<br>알림을 켠 사람 휴대폰에 바로 울려요.' : '감독님이 공지를 올리면 여기에 보여요.'}</p></div>`}`;
+      <p class="muted">${isStaff() ? '[＋ 공지 쓰기]로 경기 일정, 준비물 같은 소식을 알려 주세요.<br>알림을 켠 사람 휴대폰에 바로 울려요.' : '감독·코치님이 공지를 올리면 여기에 보여요.'}</p></div>`}`;
 }
 // ----- 공지 사진 -----
 const NT_MAX = 5, NT_BUCKET = 'notice-images';
